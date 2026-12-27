@@ -2,10 +2,11 @@
 import "server-only";
 import { send } from "@vercel/queue";
 import * as webpush from "web-push";
+import { tidy } from "./auto.ts";
 import { moment, today } from "./clock.ts";
 import { db } from "./db.ts";
-import { plus } from "./days.ts";
-import { dueBetween, eventText, isFor, jobKey, morningText, stillDue, type Job } from "./remind.ts";
+import { date, plus } from "./days.ts";
+import { dueBetween, eventText, isFor, jobKey, morningText, stillDue, weekText, type Job } from "./remind.ts";
 import { readAll, type Query } from "./store.ts";
 import { syncWatches, watchKeys } from "./watch.ts";
 import type { Lang } from "./words.ts";
@@ -26,7 +27,7 @@ async function later(jobs: Job[]) {
 export async function plan() {
   const { events } = await readAll(q), now = Date.now(), t = today();
   await later(dueBetween(events, now, now + 36 * HOUR));
-  for (const d of [t, plus(t, 1), plus(t, 2)]) for (const [kind, at] of [["morning", "06:30"], ["tick", "03:10"]] as const) if (moment(d, at) > now) await later([{ kind, day: d, due: moment(d, at) }]);
+  for (const d of [t, plus(t, 1), plus(t, 2)]) for (const [kind, at] of [["morning", "06:30"], ["tick", "03:10"], ["week", "18:30"]] as const) if (kind !== "week" || date(d).getDay() === 0) if (moment(d, at) > now) await later([{ kind, day: d, due: moment(d, at) }]);
 }
 /** Starts the nightly job if it is not running, for instance on the first day. */
 let kicked = "";
@@ -36,6 +37,17 @@ export async function wake() {
   kicked = t;
   const { rows } = await q("insert into sent (key) values ($1) on conflict do nothing returning key", [`plan-${t}`]);
   if (rows.length) try { await plan(); } catch (e) { kicked = ""; await q("delete from sent where key = $1", [`plan-${t}`]); throw e; }
+}
+
+async function night(): Promise<boolean> {
+  const c = await db().connect(), one: Query = (s, p) => c.query(s, p);
+  try {
+    await one("begin");
+    const { rows } = await one("select who from watch_state where error = '' and checked_at > now() - interval '1 hour'");
+    const changed = await tidy(one, today(), rows.map((r) => r.who));
+    await one("commit");
+    return changed;
+  } catch (e) { await one("rollback").catch(() => {}); throw e; } finally { c.release(); }
 }
 
 let checked = 0;
@@ -70,14 +82,14 @@ export async function notify(p: Phone, msg: { title: string; body: string; url: 
 }
 /** Called by the queue at the due time. The queue may call twice, so `sent` decides, one phone at a time. */
 export async function run(j: Job) {
-  if (j.kind === "tick") { await plan(); await watches(true); await q("delete from sent where at < now() - interval '14 days'"); return; }
+  if (j.kind === "tick") { await watches(true); if (await night()) await watches(true); await plan(); await q("delete from sent where at < now() - interval '14 days'"); return; }
   if (Date.now() - j.due > 2 * HOUR) return;
   const all = await readAll(q), phones = (await q("select endpoint, name, lang, keys from phones")).rows as Phone[], names = phones.map((p) => p.name), event = j.kind === "event" ? all.events.find((e) => e.id === j.id) : undefined;
   if (j.kind === "event" && !stillDue(j, event)) return;
   let failed: unknown;
   for (const p of phones) {
     if (event && !isFor(event.who, p.name, names)) continue;
-    const text = event ? eventText(event, j, p.lang) : morningText(all, j.day, p.name, names, p.lang);
+    const text = event ? eventText(event, j, p.lang) : j.kind === "week" ? weekText(all, j.day, p.name, names, p.lang) : morningText(all, j.day, p.name, names, p.lang);
     if (!text) continue;
     const key = `${jobKey(j)}-${p.endpoint}`;
     if (!(await q("insert into sent (key) values ($1) on conflict do nothing returning key", [key])).rows.length) continue;

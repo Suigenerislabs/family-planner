@@ -1,6 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-const open = createRouteMatcher(["/sign-in(.*)", "/api/(.*)"]);   // each API route checks for itself and answers 401
+const open = createRouteMatcher(["/sign-in(.*)", "/api/(.*)", "/mcp", "/.well-known/(.*)"]);   // each of these checks for itself
 
 export default clerkMiddleware(async (auth, req) => {
   if (!open(req)) await auth.protect();

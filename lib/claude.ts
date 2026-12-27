@@ -1,0 +1,127 @@
+// The tools Claude gets. Each works on the same data as the phones, and the phones show the change within seconds.
+import type { McpServer } from "@modelcontextprotocol/server";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { today } from "./clock.ts";
+import { gap, onDay, plus } from "./days.ts";
+import { guessCat, parseLines } from "./groceries.ts";
+import { opsSchema, type Query, readAll } from "./store.ts";
+import type { Data, Op } from "./types.ts";
+
+export type Caller = { name: string } | { stop: string };
+export type Deps = { q: Query; save: (ops: Op[], by: string) => Promise<void>; caller: (ctx: unknown) => Promise<Caller>; people: () => string[] };
+type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
+const say = (v: unknown, isError = false): Result => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }], ...(isError ? { isError } : {}) });
+class Told extends Error {}   // a message meant for Claude to read
+
+const day = z.iso.date().describe("YYYY-MM-DD"), time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe("24-hour HH:MM"), who = z.string().max(40).describe("First name, exactly as in `people`. Leave out for everyone");
+const name = z.string().trim().min(1).max(120), note = z.string().max(500), remind = z.number().int().min(0).max(10080).nullable().describe("Minutes before. null for no reminder. Default 30 for a timed event");
+const rep = z.enum(["day", "week", "month", "year"]), run = z.enum(["easy", "steady", "long", "strength", "cross", "walk"]), km = z.number().min(0).max(400), mins = z.number().int().min(5).max(1440);
+
+export const addShape = z.object({
+  shopping: z.array(z.object({ name: name.describe("One thing, such as \"Milk\""), qty: z.string().max(40).optional().describe("Such as \"2\" or \"1 kg\"") })).max(50).optional(),
+  events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
+  todos: z.array(z.object({ name, day: day.optional(), who: who.optional() })).max(30).optional(),
+  training: z.array(z.object({ kind: run, day, time: time.optional(), km: km.optional(), mins: mins.optional(), who, note: note.optional() })).max(30).optional(),
+});
+export const changeShape = z.object({
+  changes: z.array(z.object({
+    id: z.uuid().describe("From see_planner"), remove: z.boolean().optional(), done: z.boolean().optional().describe("Shopping, to-dos and training"),
+    name: name.optional(), day: day.optional(), time: time.nullable().optional(), mins: mins.optional(), who: z.string().max(40).optional(), note: note.optional(), qty: z.string().max(40).optional(), remind: remind.optional(), km: km.optional(), kind: run.optional(),
+    felt: z.number().int().min(1).max(5).optional().describe("Training: 1 easy to 5 too hard"),
+  })).min(1).max(30),
+});
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const person = (w: string | undefined, people: string[]) => {
+  if (!w) return "";
+  const hit = people.find((p) => same(p, w));
+  if (!hit && people.length) throw new Told(`Nobody called ${w}. The names are: ${people.join(", ")}.`);
+  return hit ?? w;
+};
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Asking twice adds once: what is already there is reported instead. */
+export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: string; cat: string }[] }, people: string[]) {
+  const ops: Op[] = [], there: string[] = [], id = () => randomUUID(), had = (n: string) => { there.push(n); return true; };
+  const asked = new Set<string>(), twice = (k: string) => asked.has(k.toLowerCase()) || !asked.add(k.toLowerCase());
+  for (const s of a.shopping ?? []) {
+    const p = s.qty ? { name: s.name[0].toUpperCase() + s.name.slice(1), qty: s.qty } : parseLines(s.name.replace(/,/g, " "))[0];
+    if (!p || twice(`i${p.name}`) || (d.items.some((i) => !i.done && same(i.name, p.name)) && had(p.name))) continue;
+    ops.push({ t: "item", id: id(), ...p, cat: guessCat(p.name, d.often) });
+  }
+  for (const e of a.events ?? []) {
+    if (twice(`e${e.name}${e.day}${e.time}`) || (onDay(d.events, e.day).some((x) => same(x.name, e.name) && x.time === (e.time ?? null)) && had(e.name))) continue;
+    ops.push({ t: "event", id: id(), name: e.name, day: e.day, time: e.time ?? null, mins: e.mins ?? 60, who: person(e.who, people), rep: e.repeat ?? "", note: e.note ?? "", remind: !e.time ? null : e.remind !== undefined ? e.remind : e.repeat === "day" ? null : 30 });
+  }
+  for (const x of a.todos ?? []) {
+    if (twice(`t${x.name}`) || (d.todos.some((y) => !y.on && same(y.name, x.name)) && had(x.name))) continue;
+    ops.push({ t: "todo", id: id(), name: x.name, day: x.day ?? null, who: person(x.who, people) });
+  }
+  for (const s of a.training ?? []) {
+    const w = person(s.who, people);
+    if (twice(`s${w}${s.day}${s.kind}`) || (d.sessions.some((y) => y.day === s.day && y.kind === s.kind && same(y.who, w)) && had(`${s.kind} on ${s.day}`))) continue;
+    ops.push({ t: "session", id: id(), goal: d.goals.find((g) => same(g.who, w))?.id ?? null, kind: s.kind, day: s.day, time: s.time ?? null, km: r1(s.km ?? 0), mins: s.mins ?? 0, who: w, note: s.note ?? "" });
+  }
+  return { ops, there };
+}
+
+const FITS = { item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
+export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string[], now: string): Op[] {
+  return a.changes.map(({ id, remove, done, ...set }): Op => {
+    const t = d.items.some((x) => x.id === id) ? "item" : d.events.some((x) => x.id === id) ? "event" : d.todos.some((x) => x.id === id) ? "todo" : d.sessions.some((x) => x.id === id) ? "session" : null;
+    if (!t) throw new Told(`Nothing has the id ${id}. Look again with see_planner. Nothing was changed.`);
+    if (remove) return { t, id, gone: true } as Op;
+    const asked = Object.entries({ ...set, done }).filter(([, v]) => v !== undefined), odd = asked.find(([k]) => !(FITS[t] as readonly string[]).includes(k));
+    if (odd) throw new Told(`${odd[0]} does not apply to this ${t}. Nothing was changed.`);
+    if (!asked.length) throw new Told("Say what to change. Nothing was changed.");
+    const old = d.sessions.find((x) => x.id === id);
+    if (old?.kind === "race") throw new Told("Race day is changed in the app, with its plan.");
+    const op = { t, id, ...set, ...(set.who !== undefined ? { who: person(set.who, people) } : {}), ...(set.km !== undefined ? { km: r1(set.km) } : {}), ...(set.time === null && t === "event" ? { remind: null } : {}) } as Record<string, unknown>;
+    if (done !== undefined) t === "item" ? (op.done = done) : (op.on = done ? (old && old.day < now ? old.day : now) : null);
+    return op as Op;
+  });
+}
+
+export function seen(d: Data, from: string, days: number, people: string[], now: string) {
+  const range = Array.from({ length: days }, (_, i) => plus(from, i)), drop = (o: object) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== "by" && v !== null && v !== "" && v !== 0));
+  return {
+    today: now, people,
+    calendar: range.map((day) => ({ day, events: onDay(d.events, day).map(({ skip, until, day: _, ...e }) => drop(e)), training: d.sessions.filter((s) => s.day === day).map(({ goal, day: _, ...s }) => drop({ ...s, felt: s.felt })) })).filter((x) => x.events.length || x.training.length),
+    todos: d.todos.filter((x) => !x.on).map(drop), shopping: d.items.filter((i) => !i.done).map(({ done, cat, ...i }) => ({ ...drop(i), aisle: cat })), races: d.goals.map((g) => ({ ...drop(g), daysToGo: gap(now, g.day) })),
+  };
+}
+
+export function tools(server: McpServer, { q, save, caller, people }: Deps) {
+  const guard = async (ctx: unknown, work: (by: string) => Promise<unknown>): Promise<Result> => {
+    try {
+      const me = await caller(ctx);
+      return "stop" in me ? say(me.stop, true) : say(await work(me.name));
+    } catch (e) {
+      if (e instanceof Told) return say(e.message, true);
+      console.error("tool failed", (e as Error)?.name);
+      return say("The planner could not do that just now. Nothing was changed.", true);
+    }
+  };
+  const store = async (ops: Op[], by: string) => { const ok = opsSchema.safeParse({ ops }); if (!ok.success) throw new Told("Something in that does not fit the planner. Nothing was changed."); await save(ok.data.ops as Op[], by); };
+
+  server.registerTool("see_planner", {
+    title: "See the family planner", description: "The family's calendar, training, to-dos and shopping list. Use it for any question about their days, and to find the id of something before changing it.",
+    inputSchema: z.object({ from: day.optional().describe("First day, YYYY-MM-DD. Default today"), days: z.number().int().min(1).max(62).optional().describe("Default 14") }), annotations: { readOnlyHint: true, openWorldHint: false },
+  }, async ({ from, days }, ctx) => guard(ctx, async () => seen(await readAll(q), from ?? today(), days ?? 14, people(), today())));
+
+  server.registerTool("add_to_planner", {
+    title: "Add to the family planner", description: "Adds shopping, calendar events, to-dos or training sessions, any mix in one call. Both phones show them within seconds, timed events remind by themselves, and runs go to the watch. Use one entry per thing. Things already there are not added twice.",
+    inputSchema: addShape, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async (a, ctx) => guard(ctx, async (by) => {
+    const { ops, there } = toAdd(a, await readAll(q), people());
+    if (!ops.length && !there.length) throw new Told("Nothing to add.");
+    if (ops.length) await store(ops, by);
+    return { added: ops.map((o) => ({ id: o.id, what: "name" in o ? o.name : `${(o as { kind?: string }).kind} on ${(o as { day?: string }).day}` })), alreadyThere: there };
+  }));
+
+  server.registerTool("change_planner", {
+    title: "Change the family planner", description: "Ticks off, moves, edits or removes things by id. Get ids from see_planner first. Changing or removing a repeating event affects every repeat. If more than one thing could be meant, ask first.",
+    inputSchema: changeShape, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, async (a, ctx) => guard(ctx, async (by) => { const ops = toChange(a, await readAll(q), people(), today()); await store(ops, by); return { changed: ops.length }; }));
+}

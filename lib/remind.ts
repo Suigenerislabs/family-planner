@@ -1,10 +1,10 @@
 // Works out what to say and when. No sending happens here, so all of it can be tested.
-import { onDay, plus } from "./days.ts";
+import { monday, onDay, plus } from "./days.ts";
 import { moment, today } from "./clock.ts";
 import type { Event, Session, Todo } from "./types.ts";
 import { words, type Lang } from "./words.ts";
 
-export type Job = { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "tick"; day: string; due: number };
+export type Job = { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "week"; day: string; due: number } | { kind: "tick"; day: string; due: number };
 export const jobKey = (j: Job) => (j.kind === "event" ? `e-${j.id}-${j.day}-${j.due}` : `${j.kind}-${j.day}`);
 const DAY = 864e5, MORNING = "06:30";
 
@@ -35,4 +35,22 @@ export function morningText(d: { events: Event[]; todos: Todo[]; sessions: Sessi
   const due = mine(d.todos).filter((x) => !x.on && x.day && x.day <= day).map((x) => x.name);
   const all = [...on, ...run, ...due];
   return all.length ? { title: t.tabs.today, body: all.slice(0, 6).join("\n") + (all.length > 6 ? `\n+${all.length - 6}` : "") } : null;
+}
+/** Sunday evening: how the week went, and what the next one holds. */
+export function weekText(d: { events: Event[]; todos: Todo[]; sessions: Session[] }, day: string, name: string, names: string[], lang: Lang): { title: string; body: string } | null {
+  const t = words[lang], from = monday(day), next = plus(from, 7), k = (n: number) => String(Math.round(n * 10) / 10).replace(".", ","), lines: string[] = [];
+  for (const who of new Set(d.sessions.map((s) => s.who))) {
+    const w = d.sessions.filter((s) => s.who === who && s.day >= from && s.day <= day && s.km > 0), ran = w.filter((s) => s.on).reduce((n, s) => n + (s.ran ?? s.km), 0);
+    if (w.length) lines.push(`${who ? `${who}: ` : ""}${t.ofKm(k(ran), k(w.reduce((n, s) => n + s.km, 0)))}`);
+  }
+  const done = d.todos.filter((x) => x.on && x.on >= from && x.on <= day).length;
+  if (done) lines.push(t.weekDone(done));
+  const ahead: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const at = plus(next, i), wd = new Date(`${at}T12:00:00Z`).toLocaleDateString(lang === "af" ? "af-ZA" : "en-ZA", { weekday: "short", timeZone: "UTC" }).replace(".", "");
+    for (const e of onDay(d.events, at)) if (e.rep !== "day" && isFor(e.who, name, names)) ahead.push(`${wd} ${e.time ? `${e.time} ` : ""}${e.name}`);
+    for (const s of d.sessions) if (s.day === at && !s.on && (s.kind === "long" || s.kind === "race") && isFor(s.who, name, names)) ahead.push(`${wd} ${t.kindsRun[s.kind]} ${k(s.km)} km`);
+  }
+  if (ahead.length) lines.push(`${t.nextWeek}:`, ...ahead.slice(0, 6), ...(ahead.length > 6 ? [`+${ahead.length - 6}`] : []));
+  return lines.length ? { title: t.week, body: lines.join("\n") } : null;
 }

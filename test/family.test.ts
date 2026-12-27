@@ -7,7 +7,10 @@ import { isFamily } from "../lib/family.ts";
 import { guessCat, parseLines } from "../lib/groceries.ts";
 import { quick } from "../lib/quick.ts";
 import { moment, today } from "../lib/clock.ts";
-import { dueBetween, eventText, isFor, morningText, stillDue } from "../lib/remind.ts";
+import { dueBetween, eventText, isFor, morningText, stillDue, weekText } from "../lib/remind.ts";
+import { nextBuy, tidy } from "../lib/auto.ts";
+import { seen, toAdd, toChange } from "../lib/claude.ts";
+import { plus } from "../lib/days.ts";
 import { asText, syncWatches, watchKeys } from "../lib/watch.ts";
 import { applyOps, opsSchema, readAll, type Query } from "../lib/store.ts";
 import { buildPlan } from "../lib/plan.ts";
@@ -123,4 +126,53 @@ test("the watch follows the plan and ticks off runs", async () => {
     assert.equal(calls.filter((c) => c.method !== "GET").length, 0, "a finished run stays on the calendar"); assert.equal(await sync(), false);
     status = 401; assert.equal(await sync(), true); assert.deepEqual((await readAll(q)).watch, [{ who: "ann", error: "key" }]);
   } finally { globalThis.fetch = real; }
+});
+
+test("a run on the wrong day still counts, once", async () => {
+  const q = await fresh(), T = today(), Y = plus(T, -1), real = globalThis.fetch;
+  process.env.WATCH_KEYS = "Ann=k";
+  globalThis.fetch = (async (u: string) => Response.json(String(u).includes("/activities") ? [{ type: "Run", distance: 14800, start_date_local: `${T}T06:00:00` }] : {})) as typeof fetch;
+  try {
+    await applyOps(q, [{ t: "session", id: id(1), who: "Ann", kind: "long", day: Y, km: 15 }], "A");
+    await syncWatches(q, async () => (await readAll(q)).sessions); await syncWatches(q, async () => (await readAll(q)).sessions);
+    const [s] = (await readAll(q)).sessions; assert.deepEqual([s.day, s.on, s.ran], [T, T, 14.8]);
+  } finally { globalThis.fetch = real; }
+});
+test("the usual shopping comes back by itself, and stays off when taken off", async () => {
+  assert.equal(nextBuy(["2027-01-01", "2027-01-08", "2027-01-15", "2027-01-23"]), "2027-01-30");
+  assert.equal(nextBuy(["2027-01-01", "2027-01-08", "2027-01-15"]), null); assert.equal(nextBuy(["2027-01-01", "2027-01-05", "2027-02-20", "2027-02-23", "2027-04-30"]), null);
+  const q = await fresh(), T = today(), bought = (name: string, days: number[]) => Promise.all(days.map((d) => q("insert into items (id, name, qty, cat, created_at, done_at, gone_at) values (gen_random_uuid(), $1, '2', 'dairy', now() - make_interval(days => $2::int, hours => 5), now() - make_interval(days => $2::int), now() - make_interval(days => $2::int))", [name, d])));
+  await bought("Milk", [28, 21, 14, 7]); await bought("Eggs", [30, 20, 10, 2]); await bought("Cake", [90, 60, 5]);
+  await q("insert into items (id, name, done_at) values (gen_random_uuid(), 'Bread', now() - interval '1 day'), (gen_random_uuid(), 'Tea', now() - interval '1 hour')");
+  assert.equal(await tidy(q, T, []), true);
+  let l = (await readAll(q)).items; assert.deepEqual(l.map((i) => [i.name, i.qty, i.by]), [["Tea", "", ""], ["Milk", "2", "auto"]].sort((a, b) => l.findIndex((x) => x.name === a[0]) - l.findIndex((x) => x.name === b[0])));
+  assert.equal(await tidy(q, T, []), false);
+  await applyOps(q, [{ t: "item", id: l.find((i) => i.name === "Milk")!.id, gone: true }], "A"); assert.equal(await tidy(q, T, []), false);
+});
+test("only a missed long run moves, only one day, and only when that is known to be safe", async () => {
+  const T = today(), Y = plus(T, -1), M = plus(T, 1), S = (n: number, o: object) => ({ t: "session", id: id(n), who: "Ann", kind: "long", day: Y, km: 14, ...o }) as Op;
+  const after = async (ops: Op[], watched = ["ann"]) => { const q = await fresh(); await applyOps(q, ops, "A"); await tidy(q, T, watched); await tidy(q, plus(T, 1), watched); return (await readAll(q)).sessions.find((s) => s.id === id(1))!.day; };
+  assert.equal(await after([S(1, {}), S(2, { kind: "strength", day: T, km: 0 }), S(3, { kind: "easy", day: M, km: 5 })]), T);
+  for (const [ops, w] of [[[S(1, {})], []], [[S(1, { on: Y })]], [[S(1, { kind: "easy" })]], [[S(1, {}), S(2, { kind: "easy", day: T })]], [[S(1, {}), S(2, { kind: "steady", day: M })]], [[S(1, {}), S(2, { kind: "race", day: plus(T, 10) })]]] as [Op[], string[]?][]) assert.equal(await after(ops, w), Y);
+});
+test("Sunday evening sums up the week", () => {
+  const s = (o: object) => ({ id: "1", goal: null, who: "Ann", time: null, kind: "easy", km: 5, mins: 0, note: "", on: null, felt: null, said: "", ran: null, by: "", ...o }) as Data["sessions"][number];
+  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, who: "", on: "2027-01-06", by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
+  assert.deepEqual(weekText(d, "2027-01-10", "Ann", ["Ann"], "en"), { title: "This week", body: "Ann: 5,2 of 10 km\n1 to-do done\nNext week:\nMon 09:00 Dentist\nSun Long run 12 km" });
+  assert.equal(weekText({ events: [], todos: [], sessions: [] }, "2027-01-10", "Ann", ["Ann"], "af"), null);
+});
+
+test("Claude adds once, changes only what exists, and sees no more than it needs", async () => {
+  const q = await fresh(), P = ["Ann", "Ben"], a = { shopping: [{ name: "2 milk" }, { name: "milk" }, { name: "rye bread", qty: "1" }], events: [{ name: "Dentist", day: "2027-01-05", time: "09:00", who: "ann" }], todos: [{ name: "Call bank" }], training: [{ kind: "easy" as const, day: "2027-01-05", km: 5.04, who: "Ben" }] };
+  const one = toAdd(a, await readAll(q), P); assert.equal(one.ops.length, 5); assert.equal(opsSchema.safeParse({ ops: one.ops }).success, true);
+  await applyOps(q, one.ops, "Ann"); const d = await readAll(q);
+  assert.deepEqual([toAdd(a, d, P).ops.length, toAdd(a, d, P).there.length], [0, 5]);
+  assert.deepEqual([d.events[0].who, d.events[0].remind, d.items.find((i) => i.name === "Milk")!.qty], ["Ann", 30, "2"]);
+  assert.throws(() => toAdd({ todos: [{ name: "x", who: "Zed" }] }, d, P), /Ann, Ben/);
+  const T = "2027-01-06", c = (o: object) => toChange({ changes: [o as any] }, d, P, T);
+  assert.throws(() => c({ id: id(99), done: true }), /Nothing has/); assert.throws(() => c({ id: d.events[0].id, done: true }), /does not apply/); assert.throws(() => c({ id: d.events[0].id }), /Say what/);
+  const ops = [...c({ id: d.sessions[0].id, done: true, felt: 2 }), ...c({ id: d.todos[0].id, done: true }), ...c({ id: d.events[0].id, day: "2027-01-07" }), ...c({ id: d.items[0].id, remove: true })];
+  assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ben"); const e = await readAll(q);
+  assert.deepEqual([e.sessions[0].on, e.sessions[0].felt, e.events[0].day, e.items.length], ["2027-01-05", 2, "2027-01-07", 1]);
+  const v = seen(e, "2027-01-05", 3, P, T); assert.deepEqual(v.calendar.map((x) => [x.day, x.events.length, x.training.length]), [["2027-01-05", 0, 1], ["2027-01-07", 1, 0]]); assert.ok(!JSON.stringify(v).includes('"by"'));
 });

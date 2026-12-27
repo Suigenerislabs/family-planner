@@ -15,10 +15,13 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
+    "@clerk/mcp-tools": "1.2.1",
     "@clerk/nextjs": "7.15.3",
     "@fontsource-variable/gabarito": "6.0.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@vercel/functions": "4.0.8",
     "@vercel/queue": "0.12.1",
+    "mcp-handler": "2.6.0",
     "next": "16.5.3",
     "pg": "8.23.1",
     "react": "19.3.1",

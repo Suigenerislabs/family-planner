@@ -11,6 +11,8 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Training: `lib/plan.ts` builds the plan by fixed rules, and a test holds it to them: long runs grow at most 2 km, weeks about a tenth, every fourth week is lighter. Change the rules only with care for the person running them.
 - Watches: `lib/watch.ts` sends runs through intervals.icu and reads back what was run. Steps use heart rate zones, because pace targets have been reported to get lost on the way to the Forerunner 965. If Garmin approves direct access to its Training API, replace only the bottom half of that file.
 - Reminders: `lib/remind.ts` decides what is due, `lib/jobs.ts` puts it in Vercel Queues with a delay. There is no cron: a nightly `tick` job plans the next night, and opening the app starts it again if it ever stopped. The queue can deliver twice, so the `sent` table decides.
+- By itself: `lib/auto.ts` is the nightly housekeeping (old ticks, usual shopping, a missed long run). It must be safe to run twice, and never guess about training.
+- Claude: `/mcp` offers three tools from `lib/claude.ts`, behind the same family list. They make the same ops as the phones and go through `lib/save.ts`.
 - Offline: `public/sw.js` keeps the page and its code. The cache name also appears in `components/planner.tsx`.
 - Tables: add a new numbered file in `db/`. Never edit one that has been deployed. They run on each deploy.
 - Words: everything on screen lives in `lib/words.ts`, in English and Afrikaans.
@@ -22,8 +24,6 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Touch targets at least 44px. Check at 390px wide, light and dark.
 
 ## Next, in this order
-1. A Claude connector, so "add milk" works from Claude. See the garmin-bridge repo for the sign-in pattern.
-2. Meals that fill the shopping list.
-3. Habits with a streak that forgives a missed day.
-4. A Sunday look back at the week.
-5. Optional: a private read-only feed so events also show in Apple Calendar.
+1. Meals that fill the shopping list.
+2. Habits with a streak that forgives a missed day.
+3. Optional: a private read-only feed so events also show in Apple Calendar.

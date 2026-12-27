@@ -29,6 +29,22 @@ Then add one setting in Vercel and redeploy: `WATCH_KEYS`, as `Name=key,Name=key
 
 Easy, steady and long runs for the next ten days are sent. intervals.icu passes about a week of them to Garmin, and the watch picks them up when it syncs. Once a run is recorded, its session ticks itself off with the real distance. Strength sessions and the race stay in the app.
 
+## What it does by itself
+
+- Reminds you 30 minutes before timed events, sends the day's plan at 06:30, and sums up the week on Sunday at 18:30.
+- Clears ticked shopping overnight, and puts back what you buy at regular times once it has seen four purchases. Take it off the list and it stays off until you buy it again.
+- Sends runs to the watch and ticks them off with the real distance, even when they were run a day early or late.
+- Moves a missed long run to the next day, once, and only when a watch confirms it was missed and the days around it are easy. Other missed runs are let go.
+
+## Use it from Claude (optional)
+
+Then "add milk and nappies" or "what is on this weekend" works in the Claude app, by voice too.
+
+1. In Clerk, for this app, open Agents, MCP servers and add `https://your-address.vercel.app/mcp`. Turn on "Allow public clients to connect". Under OAuth applications, Settings, check that "Include Audience" is on.
+2. In Claude, under Customize, Connectors, add a custom connector named `Family` with the same address, and sign in with an address from `FAMILY_EMAILS`.
+
+Each person adds it to their own Claude account. If you use your own domain, set `MCP_RESOURCE_URL` to `https://your.domain/mcp`.
+
 Anyone else who signs in sees "This planner is private" and none of your data.
 
 ## Commands

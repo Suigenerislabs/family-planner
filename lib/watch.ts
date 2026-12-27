@@ -59,10 +59,14 @@ async function pull(q: Query, who: string, key: string, sessions: Session[]): Pr
   const km = new Map<string, number>();
   for (const a of got) if (/run/i.test(String(a?.type)) && typeof a.distance === "number" && typeof a.start_date_local === "string") km.set(a.start_date_local.slice(0, 10), (km.get(a.start_date_local.slice(0, 10)) ?? 0) + a.distance / 1000);
   let changed = false;
+  const used = new Set<string>();
   for (const [day, total] of km) {
-    const s = sessions.find((s) => s.who.toLowerCase() === who && s.day === day && [...RUNS, "race"].includes(s.kind)), n = r1(total);
+    const n = r1(total), theirs = sessions.filter((s) => s.who.toLowerCase() === who && [...RUNS, "race"].includes(s.kind));
+    // Without a run planned that day, it counts as a missed one from the day before, or one done a day early.
+    const s = theirs.find((s) => s.day === day) ?? [plus(day, -1), plus(day, 1)].map((d) => theirs.find((s) => s.day === d && !s.on && !used.has(s.id) && s.kind !== "race" && n >= s.km * 0.6)).find(Boolean);
     if (!s || n < Math.min(1, s.km / 2) || n > 400 || s.ran === n) continue;
-    await q("update sessions set ran = $2, done_on = coalesce(done_on, day) where id = $1", [s.id, n]); changed = true;
+    used.add(s.id);
+    await q("update sessions set ran = $2, done_on = coalesce(done_on, $3::date), day = $3::date where id = $1", [s.id, n, day]); changed = true;
   }
   return changed;
 }

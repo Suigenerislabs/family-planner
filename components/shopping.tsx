@@ -9,7 +9,7 @@ export function Shopping({ t, items, send, edit, say }: Ctx) {
   const row = (i: Item) => (
     <li key={i.id} className={i.done ? "got" : ""}>
       <button className="tick" role="checkbox" aria-checked={i.done} onClick={() => send([{ t: "item", id: i.id, done: !i.done }])}>
-        <span className="box" aria-hidden="true" /><span className="nm">{i.name}</span>{i.qty && <b>{i.qty}</b>}
+        <span className="box" aria-hidden="true" /><span className="nm">{i.name}</span>{i.by === "auto" && !i.done && <small>{t.usual}</small>}{i.qty && <b>{i.qty}</b>}
       </button>
       <More label={`${t.edit}: ${i.name}`} onClick={() => edit({ t: "item", row: i })} />
     </li>
