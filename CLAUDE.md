@@ -8,6 +8,9 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Typing: `lib/quick.ts` turns "dentist Tue 4pm" into an event, a to-do or shopping, in both languages. It runs on the phone, with no AI. Add a line to the test table for each new phrase.
 - People: first names come from `FAMILY_PEOPLE`. Never write the family's names in the repo.
 - Updates: open pages ask `/api/sync?v=` every 3 seconds, 12 when idle. The server answers `{same:true}` cheaply.
+- Training: `lib/plan.ts` builds the plan by fixed rules, and a test holds it to them: long runs grow at most 2 km, weeks about a tenth, every fourth week is lighter. Change the rules only with care for the person running them.
+- Watches: `lib/watch.ts` sends runs through intervals.icu and reads back what was run. Steps use heart rate zones, because pace targets have been reported to get lost on the way to the Forerunner 965. If Garmin approves direct access to its Training API, replace only the bottom half of that file.
+- Reminders: `lib/remind.ts` decides what is due, `lib/jobs.ts` puts it in Vercel Queues with a delay. There is no cron: a nightly `tick` job plans the next night, and opening the app starts it again if it ever stopped. The queue can deliver twice, so the `sent` table decides.
 - Offline: `public/sw.js` keeps the page and its code. The cache name also appears in `components/planner.tsx`.
 - Tables: add a new numbered file in `db/`. Never edit one that has been deployed. They run on each deploy.
 - Words: everything on screen lives in `lib/words.ts`, in English and Afrikaans.
@@ -15,12 +18,12 @@ Private app for one couple and their household, used mostly on iPhones from the 
 ## Rules
 - No sign-in bypass in this repo, not even for tests.
 - No secrets in the repo. Settings go in Vercel.
-- Look: flat Cape fruit crate label style. Deep green, leaf green, orange, sun yellow. One typeface, Gabarito. No gradients, glass or generic dashboard cards.
+- Look: old Cape fruit crate labels. Each tab is its own label with one strong field and a flat scene in `components/label.tsx`: green Today, blue Calendar, crimson Training, orange Shopping. Accent colours come from `data-tab` in `globals.css`. One typeface, Gabarito. No gradients, glass or generic dashboard cards.
 - Touch targets at least 44px. Check at 390px wide, light and dark.
 
 ## Next, in this order
-1. Training: a plan towards a race, sessions on the family calendar, ticked off with how it felt.
-2. Reminders as phone notifications.
-3. A Claude connector, so "add milk" works from Claude. See the garmin-bridge repo for the sign-in pattern.
-4. Meals that fill the shopping list.
+1. A Claude connector, so "add milk" works from Claude. See the garmin-bridge repo for the sign-in pattern.
+2. Meals that fill the shopping list.
+3. Habits with a streak that forgives a missed day.
+4. A Sunday look back at the week.
 5. Optional: a private read-only feed so events also show in Apple Calendar.

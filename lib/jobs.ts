@@ -1,0 +1,87 @@
+// Everything that happens after an answer has gone out, or at a later time.
+import "server-only";
+import { send } from "@vercel/queue";
+import * as webpush from "web-push";
+import { moment, today } from "./clock.ts";
+import { db } from "./db.ts";
+import { plus } from "./days.ts";
+import { dueBetween, eventText, isFor, jobKey, morningText, stillDue, type Job } from "./remind.ts";
+import { readAll, type Query } from "./store.ts";
+import { syncWatches, watchKeys } from "./watch.ts";
+import type { Lang } from "./words.ts";
+
+const TOPIC = "family", HOUR = 3_600_000;
+const q: Query = (s, p) => db().query(s, p);
+type Phone = { endpoint: string; name: string; lang: Lang; keys: { p256dh: string; auth: string } };
+
+/** Puts jobs in the queue for their own time. Asking twice is harmless: each has a key, and `sent` is the last word. */
+async function later(jobs: Job[]) {
+  for (const j of jobs) {
+    const wait = Math.max(0, Math.round((j.due - Date.now()) / 1000));
+    if (wait > 6.5 * 86400) continue;
+    await send(TOPIC, j, { delaySeconds: wait, retentionSeconds: Math.min(604_800, wait + 7200), idempotencyKey: jobKey(j) });
+  }
+}
+/** The next day and a half of reminders. A nightly job repeats this, and starts the job for the nights after. */
+export async function plan() {
+  const { events } = await readAll(q), now = Date.now(), t = today();
+  await later(dueBetween(events, now, now + 36 * HOUR));
+  for (const d of [t, plus(t, 1), plus(t, 2)]) for (const [kind, at] of [["morning", "06:30"], ["tick", "03:10"]] as const) if (moment(d, at) > now) await later([{ kind, day: d, due: moment(d, at) }]);
+}
+/** Starts the nightly job if it is not running, for instance on the first day. */
+let kicked = "";
+export async function wake() {
+  const t = today();
+  if (kicked === t) return;
+  kicked = t;
+  const { rows } = await q("insert into sent (key) values ($1) on conflict do nothing returning key", [`plan-${t}`]);
+  if (rows.length) try { await plan(); } catch (e) { kicked = ""; await q("delete from sent where key = $1", [`plan-${t}`]); throw e; }
+}
+
+let checked = 0;
+/** At most every ten minutes, unless a session was changed. */
+export async function watches(now = false) {
+  if (!watchKeys().size || (!now && Date.now() - checked < 600_000)) return;
+  checked = Date.now();
+  const c = await db().connect(), one: Query = (s, p) => c.query(s, p);
+  try {
+    if (!(await one("select pg_try_advisory_lock(727275) as ok")).rows[0].ok) return void (checked = 0);
+    try { if (await syncWatches(one, async () => (await readAll(one)).sessions)) await one("update list_version set v = v + 1"); }
+    finally { await one("select pg_advisory_unlock(727275)"); }
+  } finally { c.release(); }
+}
+
+/* ---------- notifications ---------- */
+export async function pushKeys(): Promise<{ publicKey: string; privateKey: string }> {
+  const read = async () => (await q("select value from app_keys where name = 'push'")).rows[0]?.value as string | undefined;
+  let v = await read();
+  if (!v) { await q("insert into app_keys (name, value) values ('push', $1) on conflict do nothing", [JSON.stringify(webpush.generateVAPIDKeys())]); v = (await read())!; }
+  return JSON.parse(v);
+}
+export async function notify(p: Phone, msg: { title: string; body: string; url: string; tag: string }) {
+  const k = await pushKeys(), host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  try {
+    await webpush.sendNotification({ endpoint: p.endpoint, keys: p.keys }, JSON.stringify(msg), { TTL: 3600, urgency: "high", timeout: 10_000, vapidDetails: { subject: host ? `https://${host}` : "https://example.com", ...k } });
+  } catch (e) {
+    const code = (e as { statusCode?: number }).statusCode;
+    if (code === 404 || code === 410) await q("delete from phones where endpoint = $1", [p.endpoint]);   // the phone turned them off
+    else throw e;
+  }
+}
+/** Called by the queue at the due time. The queue may call twice, so `sent` decides, one phone at a time. */
+export async function run(j: Job) {
+  if (j.kind === "tick") { await plan(); await watches(true); await q("delete from sent where at < now() - interval '14 days'"); return; }
+  if (Date.now() - j.due > 2 * HOUR) return;
+  const all = await readAll(q), phones = (await q("select endpoint, name, lang, keys from phones")).rows as Phone[], names = phones.map((p) => p.name), event = j.kind === "event" ? all.events.find((e) => e.id === j.id) : undefined;
+  if (j.kind === "event" && !stillDue(j, event)) return;
+  let failed: unknown;
+  for (const p of phones) {
+    if (event && !isFor(event.who, p.name, names)) continue;
+    const text = event ? eventText(event, j, p.lang) : morningText(all, j.day, p.name, names, p.lang);
+    if (!text) continue;
+    const key = `${jobKey(j)}-${p.endpoint}`;
+    if (!(await q("insert into sent (key) values ($1) on conflict do nothing returning key", [key])).rows.length) continue;
+    try { await notify(p, { ...text, url: event ? "/#cal" : "/", tag: jobKey(j) }); } catch (e) { failed = e; await q("delete from sent where key = $1", [key]); }
+  }
+  if (failed) throw failed;   // the queue tries again
+}

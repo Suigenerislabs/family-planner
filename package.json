@@ -18,10 +18,12 @@
     "@clerk/nextjs": "7.15.3",
     "@fontsource-variable/gabarito": "6.0.0",
     "@vercel/functions": "4.0.8",
+    "@vercel/queue": "0.12.1",
     "next": "16.5.3",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "web-push": "4.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -29,6 +31,10 @@
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.4",
+    "@types/web-push": "3.6.4",
     "typescript": "7.1.2"
+  },
+  "overrides": {
+    "minimatch": "11.0.28"
   }
 }

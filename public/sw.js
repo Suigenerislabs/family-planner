@@ -9,3 +9,13 @@ self.addEventListener("fetch", (e) => {
   if (u.pathname.startsWith("/_next/static/")) e.respondWith(caches.match(e.request).then((hit) => hit ?? fetch(e.request).then((r) => keep(e.request, r))));
   else if (e.request.mode === "navigate" && u.pathname === "/" && !u.search) e.respondWith(fetch(e.request).then((r) => keep("/", r)).catch(async () => (await caches.match("/")) ?? Response.error()));
 });
+
+self.addEventListener("push", (e) => {
+  let m = {}; try { m = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(m.title || "Family planner", { body: m.body || "", tag: m.tag, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: m.url || "/" } }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || "/", location.origin).href;
+  e.waitUntil(clients.matchAll({ type: "window" }).then((w) => (w[0] ? w[0].focus().then((c) => c.navigate(url)) : clients.openWindow(url))));
+});

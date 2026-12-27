@@ -6,8 +6,12 @@ import { onDay } from "../lib/days.ts";
 import { isFamily } from "../lib/family.ts";
 import { guessCat, parseLines } from "../lib/groceries.ts";
 import { quick } from "../lib/quick.ts";
+import { moment, today } from "../lib/clock.ts";
+import { dueBetween, eventText, isFor, morningText, stillDue } from "../lib/remind.ts";
+import { asText, syncWatches, watchKeys } from "../lib/watch.ts";
 import { applyOps, opsSchema, readAll, type Query } from "../lib/store.ts";
-import { applyOp, type Data, type Event, type Op } from "../lib/types.ts";
+import { buildPlan } from "../lib/plan.ts";
+import { applyOp, EMPTY, type Data, type Event, type Op } from "../lib/types.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 async function fresh(): Promise<Query> {
@@ -20,13 +24,14 @@ const OPS: Op[] = [
   { t: "item", id: id(1), name: "Milk", cat: "dairy", qty: "2" }, { t: "item", id: id(2), name: "Eggs" }, { t: "item", id: id(1), done: true }, { t: "item", id: id(2), qty: "12" }, { t: "item", id: id(3), done: true },
   { t: "event", id: id(4), name: "Dentist", day: D, time: "16:00", mins: 45, who: "A" }, { t: "event", id: id(4), time: null, note: "bring card" }, { t: "event", id: id(5), name: "Swim", day: D, rep: "week", skip: ["2027-01-05"] }, { t: "event", id: id(6), name: "No day" }, { t: "event", id: id(5), until: "2030-01-01" }, { t: "event", id: id(5), until: null },
   { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true },
+  { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
 ];
 test("the phone predicts the server, and sending twice changes nothing", async () => {
   assert.equal(opsSchema.safeParse({ ops: OPS }).success, true);
-  const q = await fresh(), pick = ({ items, events, todos }: Data) => Object.fromEntries(Object.entries({ items, events, todos }).map(([k, v]) => [k, [...(v as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id))]));
+  const q = await fresh(), pick = ({ items, events, todos, goals, sessions }: Data) => Object.fromEntries(Object.entries({ items, events, todos, goals, sessions }).map(([k, v]) => [k, [...(v as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id))]));
   await applyOps(q, OPS, "A"); const one = pick(await readAll(q));
   await applyOps(q, OPS, "A"); assert.deepEqual(pick(await readAll(q)), one);
-  assert.deepEqual(pick(OPS.reduce<Data>((d, o) => applyOp(d, o, "A"), { items: [], events: [], todos: [] })), one);
+  assert.deepEqual(pick(OPS.reduce<Data>((d, o) => applyOp(d, o, "A"), EMPTY)), one);
   assert.equal((one.events as unknown[]).length, 2);
 });
 test("undo brings a deleted thing back whole", async () => {
@@ -39,7 +44,7 @@ test("bad changes are refused", () => {
   for (const o of [{}, { t: "item", id: "1" }, { t: "x", id: id(1) }, { t: "event", id: id(1), day: "2027-02-30" }, { t: "event", id: id(1), time: "25:00" }, { t: "event", id: id(1), rep: "hour" }, { t: "todo", id: id(1), added_by: "z" }, { t: "item", id: id(1), name: "x".repeat(121) }]) assert.equal(opsSchema.safeParse({ ops: [o] }).success, false, JSON.stringify(o));
 });
 test("repeats land on the right days", () => {
-  const e = (o: Partial<Event>): Event[] => [{ id: "1", name: "x", day: "2027-01-31", time: null, mins: 60, who: "", rep: "", until: null, skip: [], note: "", by: "", ...o }];
+  const e = (o: Partial<Event>): Event[] => [{ id: "1", name: "x", day: "2027-01-31", time: null, mins: 60, who: "", rep: "", until: null, skip: [], note: "", remind: null, by: "", ...o }];
   const on = (ev: Event[], d: string) => onDay(ev, d).length === 1;
   assert.ok(on(e({ rep: "month" }), "2027-02-28") && on(e({ rep: "month" }), "2027-03-31") && !on(e({ rep: "month" }), "2027-03-30"));
   assert.ok(on(e({ rep: "week" }), "2027-02-07") && !on(e({ rep: "week" }), "2027-02-08") && !on(e({ rep: "week" }), "2027-01-24"));
@@ -64,4 +69,58 @@ test("only the family gets in", () => {
 test("reads amounts and guesses the aisle in both languages", () => {
   assert.deepEqual(parseLines("2 milk, brood\n1,5 kg mince, eggs x12, 7up"), [{ name: "Milk", qty: "2" }, { name: "Brood", qty: "" }, { name: "Mince", qty: "1,5 kg" }, { name: "Eggs", qty: "12" }, { name: "7up", qty: "" }]);
   for (const [n, c] of [["Melk", "dairy"], ["Baby wipes", "baby"], ["Frozen fish", "frozen"], ["Doeke", "baby"], ["Olive oil", "pantry"], ["Uie", "fruit"], ["Toilet paper", "home"]]) assert.equal(guessCat(n), c, n);
+});
+
+test("plans build up gently, ease off, and end on race day", () => {
+  const base = { from: "2026-12-28", race: "2027-05-23", km: 42.2, runs: [2, 4, 6], long: 0, strength: [1, 5] };
+  for (const o of [{}, { longest: 5, weekly: 10 }, { longest: 16, weekly: 35 }, { longest: 0, weekly: 0 }, { runs: [3], longest: 8, weekly: 12 }, { from: "2026-12-30" }, { km: 21.1, race: "2027-03-14" }, { km: 10, race: "2027-02-14", longest: 3, weekly: 6 }, { runs: [1, 2, 3, 4, 5], longest: 10, weekly: 30 }, { long: 6, runs: [2, 4] }]) {
+    const p = { ...base, longest: 8, weekly: 15, ...o }, r = buildPlan(p), s = r.sessions, name = JSON.stringify(o);
+    assert.deepEqual([s.at(-1)!.kind, s.at(-1)!.day], ["race", p.race], name);
+    assert.ok(s.every((x) => x.day >= p.from && x.day <= p.race && x.km >= 0 && (x.km > 0 || x.mins > 0)), name);
+    const longs = s.filter((x) => x.kind === "long").map((x) => x.km); let best = longs[0];
+    for (const l of longs) { assert.ok(l <= best + 2.5, `${name} long ${best} to ${l}`); best = Math.max(best, l); }
+    const wk = new Map<number, number>(); s.filter((x) => x.kind !== "race").forEach((x) => { const w = Math.floor((Date.parse(x.day) - Date.parse("2026-12-28")) / 6048e5); wk.set(w, (wk.get(w) ?? 0) + x.km); });
+    let top = Math.max(...[...wk.values()].slice(0, 2)); for (const v of wk.values()) { assert.ok(v <= Math.max(top * 1.16, top + 4), `${name} week ${top} to ${v}`); top = Math.max(top, v); }
+    assert.ok(longs.at(-1)! < best * 0.7, `${name} eases off`);
+    assert.ok(!s.some((x) => x.kind !== "race" && x.day === new Date(Date.parse(p.race) - 864e5).toISOString().slice(0, 10)), `${name} rest before the race`);
+  }
+  const m = buildPlan({ ...base, longest: 8, weekly: 15 }); assert.ok(m.enough && m.peakLong >= 26 && m.peakLong <= 30, `${m.peakLong}`);
+  assert.equal(buildPlan({ ...base, longest: 5, weekly: 10, race: "2027-02-14" }).enough, false);
+});
+
+const EV: Event = { id: "e", name: "Dentist", day: "2027-01-05", time: "09:00", mins: 60, who: "", rep: "", until: null, skip: [], note: "bring card", remind: 30, by: "" };
+test("reminders are due at the right moment, and only while the event stands", () => {
+  const from = moment("2027-01-05", "00:30"), to = from + 36 * 3_600_000, [j] = dueBetween([EV], from, to);
+  assert.equal(new Date(j.due).toISOString(), "2027-01-05T06:30:00.000Z");
+  assert.equal(today(new Date("2027-01-04T22:30:00Z")), "2027-01-05");
+  if (j.kind !== "event") throw 0;
+  assert.ok(stillDue(j, EV) && !stillDue(j, { ...EV, time: "10:00" }) && !stillDue(j, { ...EV, day: "2027-01-06" }) && !stillDue(j, undefined) && !stillDue(j, { ...EV, remind: null }));
+  assert.equal(dueBetween([{ ...EV, remind: null }, { ...EV, time: null }], from, to).length, 0);
+  assert.equal(dueBetween([{ ...EV, day: "2027-01-08", remind: 4320 }], from, to).length, 1);
+  assert.equal(dueBetween([{ ...EV, rep: "day" }], from, to).length, 2);
+  assert.deepEqual(eventText(EV, j, "en", j.due), { title: "Dentist", body: "In 30 minutes. bring card" });
+  assert.ok(isFor("", "Ann", ["Ann", "Ben"]) && isFor("lee", "Ann", ["Ann", "Ben"]) && isFor("ann", "Ann", ["Ann", "Ben"]) && !isFor("Ben", "Ann", ["Ann", "Ben"]));
+  const day = { events: [EV, { ...EV, name: "Nap", rep: "day" as const }], todos: [], sessions: [] };
+  assert.deepEqual(morningText(day, "2027-01-05", "Ann", ["Ann"], "af"), { title: "Vandag", body: "09:00 Dentist" });
+  assert.equal(morningText(day, "2027-01-06", "Ann", ["Ann"], "en"), null);
+});
+test("the watch follows the plan and ticks off runs", async () => {
+  const q = await fresh(), T = today(), calls: { path: string; method: string; body: any; auth: string }[] = [], real = globalThis.fetch; let runs: object[] = [], status = 200;
+  process.env.WATCH_KEYS = "Ann=secret, Ben="; assert.equal(watchKeys().size, 1);
+  globalThis.fetch = (async (u: string, i: RequestInit = {}) => { const x = new URL(u); assert.equal(x.hostname, "intervals.icu"); calls.push({ path: x.pathname.split("/0")[1], method: i.method ?? "GET", body: i.body && JSON.parse(String(i.body)), auth: new Headers(i.headers).get("authorization")! }); return Response.json(x.pathname.endsWith("activities") ? runs : {}, { status }); }) as typeof fetch;
+  const sync = () => { calls.length = 0; return syncWatches(q, async () => (await readAll(q)).sessions); }, S = (o: object) => ({ t: "session", who: "Ann", kind: "easy", day: T, km: 5, ...o }) as Op;
+  try {
+    await applyOps(q, [S({ id: id(1) }), S({ id: id(2), kind: "steady", km: 8 }), S({ id: id(3), who: "Ben" }), S({ id: id(4), kind: "strength", km: 0, mins: 30 }), S({ id: id(5), day: "2099-01-01" })], "A");
+    assert.equal(await sync(), true);
+    assert.deepEqual(calls.at(-1)!.body.map((e: any) => e.external_id).sort(), [`family-${id(1)}`, `family-${id(2)}`]);
+    assert.equal(Buffer.from(calls[0].auth.slice(6), "base64").toString(), "API_KEY:secret");
+    assert.equal(asText({ kind: "steady", km: 8 }), "- Easy 2km Z1-Z2 HR intensity=warmup\n- Comfortably hard 4km Z3 HR intensity=active\n- Easy 2km Z1-Z2 HR intensity=cooldown");
+    assert.equal(await sync(), false); assert.equal(calls.filter((c) => c.method !== "GET").length, 0);
+    await applyOps(q, [{ t: "session", id: id(1), km: 6 }, { t: "session", id: id(2), gone: true }], "A"); await sync();
+    assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => [c.path, c.body.length]), [["/events/bulk-delete", 1], ["/events/bulk", 1]]);
+    runs = [{ type: "Run", distance: 4210, start_date_local: `${T}T06:00:00` }, { type: "Run", distance: 2000, start_date_local: `${T}T17:00:00` }, { type: "Ride", distance: 40000, start_date_local: `${T}T10:00:00` }];
+    assert.equal(await sync(), true); const s = (await readAll(q)).sessions.find((x) => x.id === id(1))!; assert.deepEqual([s.on, s.ran], [T, 6.2]);
+    assert.equal(calls.filter((c) => c.method !== "GET").length, 0, "a finished run stays on the calendar"); assert.equal(await sync(), false);
+    status = 401; assert.equal(await sync(), true); assert.deepEqual((await readAll(q)).watch, [{ who: "ann", error: "key" }]);
+  } finally { globalThis.fetch = real; }
 });

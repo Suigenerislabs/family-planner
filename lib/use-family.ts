@@ -1,10 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyOp, type Data, type Op, type State } from "./types";
+import { applyOp, EMPTY, type Data, type Op, type State } from "./types";
 
-const KEY = "family-2";
+const KEY = "family-3";
 type Problem = "offline" | "trouble" | "refused" | null;
-const EMPTY: Data = { items: [], events: [], todos: [] };
 
 /**
  * Everything the family shares. Changes show at once, wait in a queue on this phone, and go to the server when it can
@@ -40,7 +39,7 @@ export function useFamily() {
         if (res.status === 400) { m.queue.splice(0, ops.length); setProblem("refused"); show(); continue; }
         if (!res.ok) { setProblem("trouble"); return; }
         const got = await res.json().catch(() => null);
-        if (!got || !(got.same || Array.isArray(got.events))) { setProblem("trouble"); return; }
+        if (!got || !(got.same || Array.isArray(got.sessions))) { setProblem("trouble"); return; }
         setProblem(null); setStranger(null);
         if (got.same) return;
         // Someone else signed in on this phone: drop what the last person left behind.

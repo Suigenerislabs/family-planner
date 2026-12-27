@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { date, iso } from "@/lib/days";
 import { guessCat, parseLines } from "@/lib/groceries";
 import { quick, type Kind } from "@/lib/quick";
-import type { Event, Item, Op, Todo } from "@/lib/types";
+import type { Data, Op } from "@/lib/types";
 import { useFamily } from "@/lib/use-family";
 import { words, type Lang, type Words } from "@/lib/words";
 import { Calendar } from "./calendar";
@@ -12,13 +12,15 @@ import { Edit, type Editing } from "./edit";
 import { Label } from "./label";
 import { Shopping } from "./shopping";
 import { Today, todayTitle } from "./today";
+import { Training, trainTitle } from "./training";
 
-export type Ctx = {
-  t: Words; lang: Lang; today: string; now: number; items: Item[]; events: Event[]; todos: Todo[]; people: string[]; often: { name: string; cat: string }[];
+export type Ctx = Data & {
+  t: Words; lang: Lang; today: string; now: number; me: string; onWatch: string[]; watch: { who: string; error: string }[]; people: string[]; often: { name: string; cat: string }[];
   send: (ops: Op[]) => void; edit: (e: Editing) => void; say: (text: string, undo?: () => void) => void; buy: (raw: string) => void; go: (tab: Tab) => void;
 };
-type Tab = "today" | "cal" | "shop";
-const ICONS: Record<Tab, string> = { today: "M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10M12 1v2M12 21v2M1 12h2M21 12h2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4", cal: "M4 6h16v14H4zM4 11h16M9 3v5M15 3v5", shop: "M4 9h16l-2 11H6zM8 9l4-6 4 6" };
+export type Tab = "today" | "cal" | "train" | "shop";
+const TABS: Tab[] = ["today", "cal", "train", "shop"];
+const ICONS: Record<Tab, string> = { today: "M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10M12 1v2M12 21v2M1 12h2M21 12h2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4", cal: "M4 6h16v14H4zM4 11h16M9 3v5M15 3v5", shop: "M4 9h16l-2 11H6zM8 9l4-6 4 6", train: "M3 20h18M5 20l5-9 3 4 3-6 4 11M16 9V3l4 2-4 2" };
 
 /** The first visit loads before the service worker is running, so hand it the page and its code. */
 async function keepForOffline() {
@@ -34,7 +36,7 @@ export const say = (s: string, lang: Lang, o: Intl.DateTimeFormatOptions) => dat
 export function Planner() {
   const { state, data, waiting, problem, stranger, send } = useFamily();
   const [lang, setLang] = useState<Lang>("en"), [tab, setTab] = useState<Tab>("today"), [clock, setClock] = useState<Date | null>(null);
-  const [text, setText] = useState(""), [pick, setPick] = useState<Kind | null>(null), [day, setDay] = useState(""), [editing, setEditing] = useState<Editing | null>(null);
+  const [text, setText] = useState(""), [pick, setPick] = useState<Kind | null>(null), [day, setDay] = useState(""), [editing, setEditing] = useState<Editing | null>(null), [goalId, setGoalId] = useState("");
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null), timer = useRef(0);
   const t = words[lang];
 
@@ -42,13 +44,13 @@ export function Planner() {
     let l = navigator.language.startsWith("af") ? "af" : "en";
     try { l = localStorage.getItem("lang") ?? l; } catch {}
     setLang(l === "af" ? "af" : "en");
-    const hash = () => { const h = location.hash.slice(1); setTab(h === "cal" || h === "shop" ? h : "today"); scrollTo(0, 0); };
+    const hash = () => { const h = location.hash.slice(1); setTab(TABS.includes(h as Tab) ? (h as Tab) : "today"); scrollTo(0, 0); };
     hash(); addEventListener("hashchange", hash);
     const tick = () => setClock(new Date()); tick(); const c = setInterval(tick, 30_000); document.addEventListener("visibilitychange", tick);
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") keepForOffline().catch(() => {});
     return () => { removeEventListener("hashchange", hash); clearInterval(c); document.removeEventListener("visibilitychange", tick); };
   }, []);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => { document.documentElement.lang = lang; document.documentElement.dataset.tab = tab; }, [lang, tab]);
 
   const people = state?.people ?? [], often = state?.often ?? [], today = clock ? iso(clock) : "", items = data.items;
   const tell = (text: string, undo?: () => void) => { clearTimeout(timer.current); setToast({ text, undo: undo && (() => { undo(); setToast(null); }) }); timer.current = window.setTimeout(() => setToast(null), 6000); };
@@ -75,28 +77,29 @@ export function Planner() {
     if (kind === "item") buy(guess?.kind === "item" ? guess.name : text.replace(/^(buy|get|koop|kry)\s+/i, ""));
     else if (guess) {
       const id = crypto.randomUUID(), { name, time, mins, rep, who } = guess;
-      if (kind === "event") send([{ t: "event", id, name, day: when, time, mins, rep, who }]);
+      if (kind === "event") send([{ t: "event", id, name, day: when, time, mins, rep, who, remind: time && rep !== "day" ? 30 : null }]);
       else send([{ t: "todo", id, name, day: guess.dated ? guess.day : null, who }]);
     }
     setText(""); setPick(null);
   }
-  const ctx: Ctx = { t, lang, today, now: clock ? clock.getHours() * 60 + clock.getMinutes() : 0, ...data, people, often, send, edit: setEditing, say: tell, buy, go: (x) => { location.hash = x === "today" ? "" : x; } };
+  const ctx: Ctx = { t, lang, today, now: clock ? clock.getHours() * 60 + clock.getMinutes() : 0, ...data, me: state?.me.name ?? "", onWatch: state?.onWatch ?? [], watch: state?.watch ?? [], people, often, send, edit: setEditing, say: tell, buy, go: (x) => { location.hash = x === "today" ? "" : x; } };
   const typed = text.split(/\n|,/).pop()!.trim().toLowerCase(), listed = new Set(items.filter((i) => !i.done).map((i) => i.name.toLowerCase()));
   const chips = tab === "shop" ? often.filter((o) => !listed.has(o.name.toLowerCase()) && (!typed || o.name.toLowerCase().includes(typed))).slice(0, 6) : [];
+  const goal = data.goals.find((g) => g.id === goalId) ?? data.goals.find((g) => g.who === state?.me.name) ?? data.goals[0];
   const left = items.filter((i) => !i.done).length;
 
   if (stranger != null) return <main className="door"><div><h1>{t.notFamily}</h1><p>{t.notFamilyMore(stranger)}</p><SignOutButton><button className="main">{t.out}</button></SignOutButton></div></main>;
   return (
     <>
       <header className={tab}>
-        <Label />
+        <Label tab={tab} hour={clock?.getHours() ?? 9} />
         <div className="top"><button className="lang" onClick={() => { const l = lang === "en" ? "af" : "en"; setLang(l); try { localStorage.setItem("lang", l); } catch {} }}>{t.lang}</button><UserButton /></div>
-        <h1>{!state || !today ? "\u00a0" : tab === "today" ? todayTitle(ctx) : tab === "cal" ? t.tabs.cal : t.title}</h1>
-        <p>{!state || !today ? "\u00a0" : tab === "shop" ? (left ? t.left(left) : t.none) : say(today, lang, { weekday: "long", day: "numeric", month: "long" })}</p>
+        <h1>{!state || !today ? "\u00a0" : tab === "today" ? todayTitle(ctx) : tab === "cal" ? t.tabs.cal : tab === "train" ? trainTitle(ctx, goal) : t.title}</h1>
+        <p>{!state || !today ? "\u00a0" : tab === "shop" ? (left ? t.left(left) : t.none) : tab === "train" && goal ? `${goal.name}, ${say(goal.day, lang, { day: "numeric", month: "long" })}` : say(today, lang, { weekday: "long", day: "numeric", month: "long" })}</p>
       </header>
       <main>
         <p className="note" role="status">{problem === "offline" ? t.offline : problem === "trouble" ? t.trouble : problem === "refused" ? t.refused : ""}{waiting > 0 && problem ? ` ${t.waiting(waiting)}.` : ""}</p>
-        {state && today && (tab === "today" ? <Today {...ctx} /> : tab === "cal" ? <Calendar {...ctx} day={day || today} pick={setDay} /> : <Shopping {...ctx} />)}
+        {state && today && (tab === "today" ? <Today {...ctx} /> : tab === "cal" ? <Calendar {...ctx} day={day || today} pick={setDay} /> : tab === "train" ? <Training {...ctx} goal={goal} pick={setGoalId} /> : <Shopping {...ctx} />)}
       </main>
       <footer>
         {toast && <div className="toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={toast.undo}>{t.undo}</button>}</div>}
@@ -106,7 +109,7 @@ export function Planner() {
         </div>}
         {chips.length > 0 && <div className="chips" aria-label={t.often}>{chips.map((c) => <button key={c.name} onClick={() => { buy(c.name); setText(""); }}>{c.name}</button>)}</div>}
         <form onSubmit={submit}><input value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) setPick(null); }} placeholder={tab === "shop" ? t.add : t.any} aria-label={tab === "shop" ? t.add : t.any} enterKeyHint="done" autoComplete="off" maxLength={tab === "shop" ? 2000 : 300} /><button className="main">{t.addB}</button></form>
-        <nav>{(["today", "cal", "shop"] as const).map((k) => <a key={k} href={k === "today" ? "#" : `#${k}`} aria-current={k === tab ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[k]} /></svg>{t.tabs[k]}{k === "shop" && left > 0 && <i>{left}</i>}</a>)}</nav>
+        <nav>{TABS.map((k) => <a key={k} href={k === "today" ? "#" : `#${k}`} aria-current={k === tab ? "page" : undefined}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[k]} /></svg>{t.tabs[k]}{k === "shop" && left > 0 && <i>{left}</i>}</a>)}</nav>
       </footer>
       {editing && <Edit {...ctx} what={editing} close={() => setEditing(null)} />}
     </>

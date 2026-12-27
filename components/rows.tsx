@@ -1,5 +1,5 @@
 import { ends } from "@/lib/days";
-import type { Event, Todo } from "@/lib/types";
+import type { Event, Session, Todo } from "@/lib/types";
 import { say, type Ctx } from "./planner";
 
 export const tone = (people: string[], who: string) => `p${who ? (people.indexOf(who) + 1) % 5 : 0}`;
@@ -22,6 +22,23 @@ export function TodoRow({ d, c }: { d: Todo; c: Ctx }) {
         <span className="box" aria-hidden="true" /><span className="nm">{d.name}{(d.who || (d.day && d.day !== c.today)) && <small>{[d.who, d.day && d.day !== c.today ? say(d.day, c.lang, { weekday: "short", day: "numeric", month: "short" }) : ""].filter(Boolean).join(", ")}</small>}</span>
       </button>
       <More label={`${c.t.edit}: ${d.name}`} onClick={() => c.edit({ t: "todo", row: d })} />
+    </li>
+  );
+}
+
+export const km = (n: number) => (n % 1 ? n.toFixed(1).replace(".", ",") : String(n));
+/** One training session. Ticking it asks how it felt, right there in the row. */
+export function SessionRow({ s, c, named = false }: { s: Session; c: Ctx; named?: boolean }) {
+  const { t } = c, late = !s.on && s.day < c.today, much = s.km ? `${km(s.km)} km` : s.mins ? t.mins(s.mins) : "";
+  return (
+    <li className={`run ${s.on ? "got" : ""}`}>
+      <button className="tick" role="checkbox" aria-checked={!!s.on} onClick={() => c.send([{ t: "session", id: s.id, on: s.on ? null : c.today > s.day ? s.day : c.today, ...(s.on ? { felt: null } : {}) }])}>
+        <span className="box" aria-hidden="true" />
+        <span className="nm">{named && s.who ? `${s.who}: ` : ""}{t.kindsRun[s.kind]}<small>{[named ? "" : say(s.day, c.lang, { weekday: "long" }) + (s.time ? ` ${s.time}` : ""), s.ran && s.ran !== s.km ? t.ran(km(s.km)) : "", s.on ? (s.felt ? t.feels[s.felt - 1] : "") : late ? "" : s.note || (named ? "" : t.how[s.kind])].filter(Boolean).join(". ")}{s.on && s.said ? `. ${s.said}` : ""}</small></span>
+        {!s.on && c.onWatch.includes(s.id) && <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={t.onWatch}><path d="M8 7l1-5h6l1 5M8 17l1 5h6l1-5" /><circle cx="12" cy="12" r="6.5" /></svg>}{much && <b>{s.ran ? `${km(s.ran)} km` : much}</b>}
+      </button>
+      <More label={`${t.edit}: ${t.kindsRun[s.kind]}`} onClick={() => c.edit({ t: "session", row: s })} />
+      {s.on && !s.felt && <div className="felt" role="group" aria-label={t.felt}><span>{t.felt}</span>{t.feels.map((f, i) => <button key={f} onClick={() => c.send([{ t: "session", id: s.id, felt: i + 1 }])}>{f}</button>)}</div>}
     </li>
   );
 }

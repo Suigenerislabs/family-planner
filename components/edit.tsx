@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CATS } from "@/lib/groceries";
-import type { Event, Item, Op, Rep, Todo } from "@/lib/types";
+import type { Kind } from "@/lib/plan";
+import type { Event, Item, Op, Rep, Session, Todo } from "@/lib/types";
 import type { Ctx } from "./planner";
 
-export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string } | { t: "todo"; row: Todo };
+export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean };
+const REMIND = [null, 0, 10, 30, 60, 120, 1440];
 const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
 export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editing; close: () => void }) {
@@ -13,36 +15,49 @@ export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editin
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget), g = (k: string) => String(f.get(k) ?? "").trim(), name = g("name"), id = row.id;
+    if (what.t === "session") {
+      const s = what.row;
+      send([{ t: "session", id, kind: g("kind") as Kind, day: g("day"), time: g("time").slice(0, 5) || null, km: Math.round((parseFloat(g("km")) || 0) * 10) / 10, mins: Math.round(+g("mins") || 0), note: g("note"), who: what.fresh || people.length ? g("who") || s.who : s.who, ...(what.fresh ? { goal: s.goal } : {}), ...(s.on ? { felt: +g("felt") || null, said: g("said") } : {}) }]);
+      return shut();
+    }
     if (!name) return;
     if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
     else if (what.t === "todo") send([{ t: "todo", id, name, day: g("day") || null, who: g("who") }]);
-    else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
+    else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
     shut();
   }
   function remove() {
-    const { by, ...rest } = row;
-    send([{ t: what.t, id: row.id, gone: true } as Op]); say(t.removed(row.name), () => send([{ t: what.t, ...rest, gone: false } as Op])); shut();
+    const { by, ran, ...rest } = row as typeof row & { ran?: number };
+    const label = what.t === "session" ? t.kindsRun[what.row.kind] : what.row.name;
+    send([{ t: what.t, id: row.id, gone: true } as Op]); say(t.removed(label), () => send([{ t: what.t, ...rest, gone: false } as Op])); shut();
   }
   function skip() {
     if (what.t !== "event") return;
-    const old = what.row.skip; send([{ t: "event", id: row.id, skip: [...old, what.day] }]); say(t.removed(row.name), () => send([{ t: "event", id: row.id, skip: old }])); shut();
+    const old = what.row.skip; send([{ t: "event", id: row.id, skip: [...old, what.day] }]); say(t.removed(what.row.name), () => send([{ t: "event", id: row.id, skip: old }])); shut();
   }
   const who = (v: string) => people.length > 0 && <label>{t.who}<select name="who" defaultValue={v}><option value="">{t.all}</option>{[...new Set([...people, ...(v ? [v] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>;
   const e = what.t === "event" ? what.row : null;
   return (
     <dialog ref={box} onClose={close} onClick={(x) => { if (x.target === box.current) shut(); }}>
       <form onSubmit={save}>
-        <label>{t.name}<input name="name" defaultValue={row.name} maxLength={120} required /></label>
+        {what.t !== "session" ? <label>{t.name}<input name="name" defaultValue={what.row.name} maxLength={120} required /></label> : <>
+          <label>{t.kind}<select name="kind" defaultValue={what.row.kind}>{Object.entries(t.kindsRun).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={what.row.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={what.row.time ?? ""} /></label></div>
+          <div className="two"><label>{t.km}<input name="km" type="number" step="0.1" min="0" max="400" inputMode="decimal" defaultValue={what.row.km || ""} /></label><label>{t.minutes}<input name="mins" type="number" min="0" max="1440" inputMode="numeric" defaultValue={what.row.mins || ""} /></label></div>
+          {what.fresh && who(what.row.who)}<label>{t.note}<input name="note" defaultValue={what.row.note} maxLength={500} /></label>
+          {what.row.on && <><label>{t.felt}<select name="felt" defaultValue={what.row.felt ?? ""}><option value="" />{t.feels.map((f, i) => <option key={f} value={i + 1}>{f}</option>)}</select></label><label>{t.said} {t.both}<input name="said" defaultValue={what.row.said} maxLength={500} /></label></>}
+        </>}
         {what.t === "item" && <><label>{t.qty}<input name="qty" defaultValue={what.row.qty} maxLength={40} /></label><label>{t.aisle}<select name="cat" defaultValue={what.row.cat}>{CATS.map((c) => <option key={c} value={c}>{t.cats[c]}</option>)}</select></label></>}
         {what.t === "todo" && <><label>{t.day}<input type="date" name="day" defaultValue={what.row.day ?? ""} /></label>{who(what.row.who)}</>}
         {e && <>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={e.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={e.time ?? ""} /></label></div>
           <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label><label>{t.rep}<select name="rep" defaultValue={e.rep}>{(["", "day", "week", "month", "year"] as const).map((r) => <option key={r} value={r}>{t.reps[r]}</option>)}</select></label></div>
+          <label>{t.remind}<select name="remind" defaultValue={e.remind ?? ""}>{[...new Set([...REMIND, e.remind])].sort((a, b) => (a ?? -1) - (b ?? -1)).map((m) => <option key={String(m)} value={m ?? ""}>{t.reminds(m)}</option>)}</select></label>
           {who(e.who)}<label>{t.note}<input name="note" defaultValue={e.note} maxLength={500} /></label>
         </>}
         <button className="main">{t.save}</button>
         {ask ? <><button type="button" className="off" onClick={skip}>{t.delOne}</button><button type="button" className="off" onClick={remove}>{t.delAll}</button></>
-          : <button type="button" className="off" onClick={() => (e?.rep ? setAsk(true) : remove())}>{what.t === "item" ? t.remove : t.del}</button>}
+          : !(what.t === "session" && what.fresh) && <button type="button" className="off" onClick={() => (e?.rep ? setAsk(true) : remove())}>{what.t === "item" ? t.remove : t.del}</button>}
         <button type="button" className="plain" onClick={shut}>{t.close}</button>
       </form>
     </dialog>
