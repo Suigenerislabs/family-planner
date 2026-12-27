@@ -14,9 +14,12 @@ export function buildPlan(p: PlanInput): Plan {
   const first = date(p.from).getDay() === 1 ? p.from : p.from, w0 = monday(first), last = monday(p.race), weeks = gap(w0, last) / 7 + 1;
   const runs = [...new Set([...p.runs, p.long])], others = runs.filter((d) => d !== p.long).sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
   const taper = Math.min(p.km >= 35 ? 3 : 2, weeks), build = weeks - taper;   // the taper counts race week
-  const peak = p.km >= 35 ? 30 : p.km >= 18 ? 18 : Math.max(p.km * 1.1, 4), start = Math.min(Math.max(p.longest, 3), peak);
+  const peak = p.km >= 35 ? 30 : p.km >= 18 ? 18 : Math.max(p.km * 1.1, 4);
   const lighter = (i: number) => i % 4 === 3 && i !== build - 1, steps = Array.from({ length: build }, (_, i) => i).filter((i) => !lighter(i)).length;
   const share = runs.length >= 5 ? 0.36 : runs.length === 4 ? 0.42 : runs.length === 3 ? 0.52 : 0.62;
+  const most = share + 0.13;   // the long run is never more of a week than this
+  // One long outing is not a base: the plan starts from what the usual week can carry.
+  const start = Math.max(3, Math.min(p.longest, peak, p.weekly * most)), top = Math.max(p.weekly, peak / most);
   const out: Planned[] = [];
   let long = start, vol = Math.max(p.weekly, long + others.length * 2), peakLong = 0, peakWeek = 0, n = 0;
 
@@ -26,9 +29,9 @@ export function buildPlan(p: PlanInput): Plan {
     if (i < build) {
       soft = lighter(i);
       if (!soft && n++ > 0) {
-        vol = Math.max(Math.min(peak / share, Math.max(vol * 1.1, vol + 1.5)), long + others.length * 2);
+        vol = Math.max(Math.min(top, Math.max(vol * 1.1, vol + 1.5)), long + others.length * 2);
         const next = long + Math.min(2, Math.max(0.5, long * 0.14), (peak - start) / Math.max(1, steps - 1));
-        long = Math.max(long, Math.min(peak, next, vol * (share + 0.13)));   // the weekday runs have to grow too
+        long = Math.max(long, Math.min(peak, next, vol * most));   // the weekday runs have to grow too
       }
       l = soft ? long * 0.72 : long; v = soft ? vol * 0.75 : vol;
     } else {

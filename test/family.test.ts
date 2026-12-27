@@ -76,7 +76,7 @@ test("reads amounts and guesses the aisle in both languages", () => {
 
 test("plans build up gently, ease off, and end on race day", () => {
   const base = { from: "2026-12-28", race: "2027-05-23", km: 42.2, runs: [2, 4, 6], long: 0, strength: [1, 5] };
-  for (const o of [{}, { longest: 5, weekly: 10 }, { longest: 16, weekly: 35 }, { longest: 0, weekly: 0 }, { runs: [3], longest: 8, weekly: 12 }, { from: "2026-12-30" }, { km: 21.1, race: "2027-03-14" }, { km: 10, race: "2027-02-14", longest: 3, weekly: 6 }, { runs: [1, 2, 3, 4, 5], longest: 10, weekly: 30 }, { long: 6, runs: [2, 4] }]) {
+  for (const o of [{}, { longest: 5, weekly: 10 }, { longest: 16, weekly: 35 }, { longest: 0, weekly: 0 }, { runs: [3], longest: 8, weekly: 12 }, { from: "2026-12-30" }, { km: 21.1, race: "2027-03-14" }, { km: 10, race: "2027-02-14", longest: 3, weekly: 6 }, { runs: [1, 2, 3, 4, 5], longest: 10, weekly: 30 }, { long: 6, runs: [2, 4] }, { longest: 30, weekly: 32 }, { longest: 30, weekly: 32, runs: [2, 4] }]) {
     const p = { ...base, longest: 8, weekly: 15, ...o }, r = buildPlan(p), s = r.sessions, name = JSON.stringify(o);
     assert.deepEqual([s.at(-1)!.kind, s.at(-1)!.day], ["race", p.race], name);
     assert.ok(s.every((x) => x.day >= p.from && x.day <= p.race && x.km >= 0 && (x.km > 0 || x.mins > 0)), name);
@@ -87,6 +87,9 @@ test("plans build up gently, ease off, and end on race day", () => {
     assert.ok(longs.at(-1)! < best * 0.7, `${name} eases off`);
     assert.ok(!s.some((x) => x.kind !== "race" && x.day === new Date(Date.parse(p.race) - 864e5).toISOString().slice(0, 10)), `${name} rest before the race`);
   }
+  // One 30 km outing on 32 km a week must not become a 30 km run every week.
+  const big = buildPlan({ ...base, longest: 30, weekly: 32 }), l30 = big.sessions.filter((x) => x.kind === "long").map((x) => x.km);
+  assert.ok(l30[0] <= 18 && l30.filter((x) => x >= 28).length <= 4 && big.peakWeek <= 60 && big.enough, `${l30} ${big.peakWeek}`);
   const m = buildPlan({ ...base, longest: 8, weekly: 15 }); assert.ok(m.enough && m.peakLong >= 26 && m.peakLong <= 30, `${m.peakLong}`);
   assert.equal(buildPlan({ ...base, longest: 5, weekly: 10, race: "2027-02-14" }).enough, false);
 });

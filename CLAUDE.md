@@ -8,7 +8,7 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Typing: `lib/quick.ts` turns "dentist Tue 4pm" into an event, a to-do or shopping, in both languages. It runs on the phone, with no AI. Add a line to the test table for each new phrase.
 - People: first names come from `FAMILY_PEOPLE`. Never write the family's names in the repo.
 - Updates: open pages ask `/api/sync?v=` every 3 seconds, 12 when idle. The server answers `{same:true}` cheaply.
-- Training: `lib/plan.ts` builds the plan by fixed rules, and a test holds it to them: long runs grow at most 2 km, weeks about a tenth, every fourth week is lighter. Change the rules only with care for the person running them.
+- Training: `lib/plan.ts` builds the plan by fixed rules, and a test holds it to them: long runs grow at most 2 km, weeks about a tenth, every fourth week is lighter, and a long run is never more of a week than the usual weekly km can carry. Change the rules only with care for the person running them.
 - Watches: `lib/watch.ts` sends runs through intervals.icu and reads back what was run. Steps use heart rate zones, because pace targets have been reported to get lost on the way to the Forerunner 965. If Garmin approves direct access to its Training API, replace only the bottom half of that file.
 - Reminders: `lib/remind.ts` decides what is due, `lib/jobs.ts` puts it in Vercel Queues with a delay. There is no cron: a nightly `tick` job plans the next night, and opening the app starts it again if it ever stopped. The queue can deliver twice, so the `sent` table decides.
 - By itself: `lib/auto.ts` is the nightly housekeeping (old ticks, usual shopping, a missed long run). It must be safe to run twice, and never guess about training.
