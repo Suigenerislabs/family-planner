@@ -22,7 +22,7 @@ export function quick(raw: string, people: string[] = [], now = new Date()): Qui
   for (const p of people) {
     const n = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     take(word(`(?:for|vir)\\s+${n}`), () => { who = p; });
-    if (!who && word(n).test(s)) who = p;   // "Lenke swimming" keeps her name in the title
+    if (!who && word(n).test(s)) who = p;   // "Ann swimming" keeps the name in the title
   }
   take(word("(?:every|each|elke)\\s*(day|dag|week|month|maand|year|jaar)|(daily|daagliks|weekly|weekliks|monthly|maandeliks|yearly|jaarliks)"), (m) => { const w = (m[1] ?? m[2]).toLowerCase(); rep = /^d/.test(w) ? "day" : /^w/.test(w) ? "week" : /^m/.test(w) ? "month" : "year"; });
   take(word(`(?:every|each|elke)\\s+(${DAY.join("|")})`), (m) => { rep = "week"; day = weekday(which(DAY, m[1])); });
