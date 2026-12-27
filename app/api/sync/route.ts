@@ -1,8 +1,10 @@
 import { db } from "@/lib/db";
-import { applyOps, opsSchema, readList, version, type Query } from "@/lib/list";
-import { who } from "@/lib/who";
+import { applyOps, opsSchema, readAll, version, type Query } from "@/lib/store";
+import type { Op } from "@/lib/types";
+import { who, type Who } from "@/lib/who";
 
 const no = (status: number, body: object = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const all = async (q: Query, me: Who) => no(200, { ...(await readAll(q)), me: { id: me.id, name: me.name }, people: (process.env.FAMILY_PEOPLE ?? "").split(",").map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 8) });
 
 async function family() {
   const me = await who();
@@ -15,8 +17,7 @@ export async function GET(req: Request) {
   const { me, stop } = await family();
   if (stop) return stop;
   const q: Query = (s, p) => db().query(s, p);
-  if (new URL(req.url).searchParams.get("v") === String(await version(q))) return no(200, { same: true });
-  return no(200, { ...(await readList(q)), me: { id: me.id, name: me.name } });
+  return new URL(req.url).searchParams.get("v") === String(await version(q)) ? no(200, { same: true }) : all(q, me);
 }
 
 export async function POST(req: Request) {
@@ -29,9 +30,9 @@ export async function POST(req: Request) {
   const c = await db().connect(), q: Query = (s, p) => c.query(s, p);
   try {
     await q("begin");
-    await applyOps(q, body.data.ops, me.name);
+    await applyOps(q, body.data.ops as Op[], me.name);
     await q("commit");
-    return no(200, { ...(await readList(q)), me: { id: me.id, name: me.name } });
+    return await all(q, me);
   } catch (e) {
     await q("rollback").catch(() => {});
     throw e;

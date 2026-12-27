@@ -1,3 +1,3 @@
-import { List } from "@/components/list";
+import { Planner } from "@/components/planner";
 
-export default function Page() { return <List />; }
+export default function Page() { return <Planner />; }

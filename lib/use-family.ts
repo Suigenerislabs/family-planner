@@ -1,24 +1,24 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyOp, type Item, type Op, type State } from "./types";
+import { applyOp, type Data, type Op, type State } from "./types";
 
-const KEY = "list-1";
-type Saved = { state: State | null; queue: Op[] };
+const KEY = "family-2";
 type Problem = "offline" | "trouble" | "refused" | null;
+const EMPTY: Data = { items: [], events: [], todos: [] };
 
 /**
- * The shared list. Changes show at once, wait in a queue on this phone, and go to the server when it can be reached.
- * Other people's changes are fetched every few seconds while the page is open.
+ * Everything the family shares. Changes show at once, wait in a queue on this phone, and go to the server when it can
+ * be reached. Other people's changes are fetched every few seconds while the page is open.
  */
-export function useList() {
-  const [state, setState] = useState<State | null>(null), [items, setItems] = useState<Item[]>([]);
+export function useFamily() {
+  const [state, setState] = useState<State | null>(null), [data, setData] = useState<Data>(EMPTY);
   const [waiting, setWaiting] = useState(0), [problem, setProblem] = useState<Problem>(null), [stranger, setStranger] = useState<string | null>(null);
-  const mem = useRef<Saved>({ state: null, queue: [] }), busy = useRef(false), active = useRef(0);
+  const mem = useRef<{ state: State | null; queue: Op[] }>({ state: null, queue: [] }), busy = useRef(false), active = useRef(0);
 
   const show = useCallback(() => {
     const { state, queue } = mem.current;
     setState(state); setWaiting(queue.length);
-    setItems(queue.reduce((l, o) => applyOp(l, o, state?.me.name ?? ""), state?.items ?? []));
+    setData(queue.reduce((d, o) => applyOp(d, o, state?.me.name ?? ""), (state ?? EMPTY) as Data));
     try { localStorage.setItem(KEY, JSON.stringify(mem.current)); } catch {}
   }, []);
 
@@ -30,7 +30,7 @@ export function useList() {
         const m = mem.current, ops = m.queue.slice(0, 100);
         let res: Response;
         try {
-          res = await fetch(ops.length ? "/api/list" : `/api/list?v=${m.state?.v ?? ""}`, {
+          res = await fetch(ops.length ? "/api/sync" : `/api/sync?v=${m.state?.v ?? ""}`, {
             cache: "no-store", signal: AbortSignal.timeout(12_000),
             ...(ops.length ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ops }) } : {}),
           });
@@ -40,7 +40,7 @@ export function useList() {
         if (res.status === 400) { m.queue.splice(0, ops.length); setProblem("refused"); show(); continue; }
         if (!res.ok) { setProblem("trouble"); return; }
         const got = await res.json().catch(() => null);
-        if (!got || !(got.same || Array.isArray(got.items))) { setProblem("trouble"); return; }
+        if (!got || !(got.same || Array.isArray(got.events))) { setProblem("trouble"); return; }
         setProblem(null); setStranger(null);
         if (got.same) return;
         // Someone else signed in on this phone: drop what the last person left behind.
@@ -66,5 +66,5 @@ export function useList() {
     return () => { clearTimeout(t); removeEventListener("online", wake); document.removeEventListener("visibilitychange", wake); };
   }, [show, sync]);
 
-  return { state, items, waiting, problem, stranger, send };
+  return { state, data, waiting, problem, stranger, send };
 }

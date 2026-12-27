@@ -1,6 +1,6 @@
 # Family planner
 
-A private planner for one family. So far: sign-in and a shared shopping list that updates on both phones, works without signal, and speaks English and Afrikaans.
+A private planner for one family: today at a glance, a shared calendar, to-dos and a shopping list. It updates on both phones, works without signal, and speaks English and Afrikaans.
 
 ## Set up
 
@@ -10,6 +10,7 @@ A private planner for one family. So far: sign-in and a shared shopping list tha
 4. **Vercel settings.** Under Settings, Environment Variables, add:
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
    - `FAMILY_EMAILS`: the two email addresses that may use it, separated by a comma
+   - `FAMILY_PEOPLE` (optional): first names to plan for, children included, separated by commas
 5. **Redeploy.** This makes the tables.
 6. **Phones.** Open the site in Safari, sign in, then Share, Add to Home Screen.
 
