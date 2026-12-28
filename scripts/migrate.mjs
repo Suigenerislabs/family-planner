@@ -3,7 +3,9 @@ import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
 
 const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
-if (!url) {
+if (process.env.VERCEL_ENV === "preview") {
+  console.log("A test version never changes the family's tables.");
+} else if (!url) {
   console.log("No DATABASE_URL yet, so no tables were made. Connect Neon and deploy again.");
 } else {
   const db = new pg.Client({ connectionString: url });
