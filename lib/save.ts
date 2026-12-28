@@ -13,7 +13,7 @@ export const then = (...jobs: (() => Promise<unknown>)[]) => after(async () => {
 export async function save(ops: Op[], by: string, may?: (q: Query) => Promise<boolean>, user = ""): Promise<boolean> {
   let news = false;
   const c = await db().connect(), q: Query = (s, p) => c.query(s, p);
-  try { await q("begin"); if (may && !(await may(q))) { await q("rollback"); return false; } const added = await watchFor(q, ops, by, user); await applyOps(q, ops, by); news = await added(); await q("commit"); }
+  try { await q("begin"); if (may && !(await may(q))) { await q("rollback"); return false; } const added = await watchFor(q, ops, by, user); await applyOps(q, ops, by, user); news = await added(); await q("commit"); }
   catch (e) { await q("rollback").catch(() => {}); throw e; }
   finally { c.release(); }
   const kinds = new Set(ops.map((o) => o.t));

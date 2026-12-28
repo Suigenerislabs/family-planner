@@ -12,13 +12,14 @@ import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { guessKind, jarState } from "../lib/jars.ts";
 import { addUp, after, fill, handOver, ingredients, putOn, slotOf, takeAway, takeOff, toBuy } from "../lib/meals.ts";
+import { fit } from "../lib/energy.ts";
 import { newsText, putBack, takeNews, watchFor } from "../lib/news.ts";
 import { fromPage, fromText } from "../lib/recipe.ts";
 import { STARTERS } from "../lib/starters.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
 import { nextTime, plus, todosOn } from "../lib/days.ts";
 import { asText, syncWatches, watchKeys } from "../lib/watch.ts";
-import { applyOps, helperMay, opsSchema, readAll, readList, type Query } from "../lib/store.ts";
+import { applyOps, canSee, helperMay, opsSchema, readAll, readList, type Query } from "../lib/store.ts";
 import { buildPlan } from "../lib/plan.ts";
 import { applyOp, EMPTY, type Data, type Event, type Op } from "../lib/types.ts";
 
@@ -28,28 +29,29 @@ async function fresh(): Promise<Query> {
   for (const f of (await readdir(dir)).sort()) await pg.exec(await readFile(new URL(f, dir), "utf8"));
   return (s, p) => pg.query(s, p as any[]);
 }
+const ANN = { id: "", name: "Ann" };
 const D = new Date().toISOString().slice(0, 10);
 const OPS: Op[] = [
   { t: "item", id: id(1), name: "Milk", cat: "dairy", qty: "2" }, { t: "item", id: id(2), name: "Eggs" }, { t: "item", id: id(1), done: true }, { t: "item", id: id(2), qty: "12" }, { t: "item", id: id(3), done: true },
   { t: "event", id: id(4), name: "Dentist", day: D, time: "16:00", mins: 45, who: "A" }, { t: "event", id: id(4), time: null, note: "bring card" }, { t: "event", id: id(5), name: "Swim", day: D, rep: "week", skip: ["2027-01-05"] }, { t: "event", id: id(6), name: "No day" }, { t: "event", id: id(5), until: "2030-01-01" }, { t: "event", id: id(5), until: null },
   { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true }, { t: "todo", id: id(21), name: "Bins", day: D, time: "07:00", rep: "week", remind: 0, who: "A" }, { t: "todo", id: id(21), remind: 10 },
   { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
-  { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
+  { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "habit", id: id(30), name: "Read", day: D, mine: true }, { t: "mark", id: id(31), habit: id(30), day: D }, { t: "todo", id: id(32), name: "Gift", mine: true, must: true }, { t: "todo", id: id(33), name: "Was mine", mine: true }, { t: "todo", id: id(33), mine: false }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
   { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "jar", id: id(18), due: "2027-08-01", kind: "trip" }, { t: "recipe", id: id(22), name: "Tacos", lines: "500 g mince\n2 tomatoes" }, { t: "meal", id: id(23), name: "Tacos", day: D, recipe: id(22) }, { t: "meal", id: id(23), shopped: true, list: [{ item: id(1), qty: "500 g", made: true }] }, { t: "recipe", id: id(22), list: [{ item: id(2), qty: "", made: false }] }, { t: "recipe", id: id(22), list: [] }, { t: "meal", id: id(24), name: "No day" }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
 ];
 test("the phone predicts the server, and sending twice changes nothing", async () => {
   assert.equal(opsSchema.safeParse({ ops: OPS }).success, true);
   const q = await fresh(), pick = ({ items, events, todos, goals, sessions, habits, marks, jars, puts, recipes, meals }: Data) => Object.fromEntries(Object.entries({ items, events, todos, goals, sessions, habits, marks, jars, puts, recipes, meals }).map(([k, v]) => [k, [...(v as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id))]));
-  await applyOps(q, OPS, "A"); const one = pick(await readAll(q));
-  await applyOps(q, OPS, "A"); assert.deepEqual(pick(await readAll(q)), one);
+  await applyOps(q, OPS, "A"); const one = pick(await readAll(q, { id: "", name: "A" }));
+  await applyOps(q, OPS, "A"); assert.deepEqual(pick(await readAll(q, { id: "", name: "A" })), one);
   assert.deepEqual(pick(OPS.reduce<Data>((d, o) => applyOp(d, o, "A"), EMPTY)), one);
   assert.equal((one.events as unknown[]).length, 2);
 });
 test("undo brings a deleted thing back whole", async () => {
   const q = await fresh(); await applyOps(q, OPS, "A");
-  const e = (await readAll(q)).events.find((x) => x.name === "Swim")!, { by, ...rest } = e;
-  await applyOps(q, [{ t: "event", id: e.id, gone: true }], "B"); assert.equal((await readAll(q)).events.length, 1);
-  await applyOps(q, [{ t: "event", ...rest, gone: false }], "B"); assert.deepEqual((await readAll(q)).events.find((x) => x.id === e.id), e);
+  const e = (await readAll(q, ANN)).events.find((x) => x.name === "Swim")!, { by, ...rest } = e;
+  await applyOps(q, [{ t: "event", id: e.id, gone: true }], "B"); assert.equal((await readAll(q, ANN)).events.length, 1);
+  await applyOps(q, [{ t: "event", ...rest, gone: false }], "B"); assert.deepEqual((await readAll(q, ANN)).events.find((x) => x.id === e.id), e);
 });
 test("bad changes are refused", () => {
   for (const o of [{}, { t: "item", id: "1" }, { t: "x", id: id(1) }, { t: "event", id: id(1), day: "2027-02-30" }, { t: "event", id: id(1), time: "25:00" }, { t: "event", id: id(1), rep: "hour" }, { t: "todo", id: id(1), added_by: "z" }, { t: "item", id: id(1), name: "x".repeat(121) }, { t: "put", id: id(1), jar: id(2), amount: 0, day: D }, { t: "put", id: id(1), jar: id(2), amount: 1.5, day: D }]) assert.equal(opsSchema.safeParse({ ops: [o] }).success, false, JSON.stringify(o));
@@ -122,7 +124,7 @@ test("the watch follows the plan and ticks off runs", async () => {
   const q = await fresh(), T = today(), calls: { path: string; method: string; body: any; auth: string }[] = [], real = globalThis.fetch; let runs: object[] = [], status = 200;
   process.env.WATCH_KEYS = "Ann=secret, Ben="; assert.equal(watchKeys().size, 1);
   globalThis.fetch = (async (u: string, i: RequestInit = {}) => { const x = new URL(u); assert.equal(x.hostname, "intervals.icu"); calls.push({ path: x.pathname.split("/0")[1], method: i.method ?? "GET", body: i.body && JSON.parse(String(i.body)), auth: new Headers(i.headers).get("authorization")! }); return Response.json(x.pathname.endsWith("activities") ? runs : {}, { status }); }) as typeof fetch;
-  const sync = () => { calls.length = 0; return syncWatches(q, async () => (await readAll(q)).sessions); }, S = (o: object) => ({ t: "session", who: "Ann", kind: "easy", day: T, km: 5, ...o }) as Op;
+  const sync = () => { calls.length = 0; return syncWatches(q, async () => (await readAll(q, ANN)).sessions); }, S = (o: object) => ({ t: "session", who: "Ann", kind: "easy", day: T, km: 5, ...o }) as Op;
   try {
     await applyOps(q, [S({ id: id(1) }), S({ id: id(2), kind: "steady", km: 8 }), S({ id: id(3), who: "Ben" }), S({ id: id(4), kind: "strength", km: 0, mins: 30 }), S({ id: id(5), day: "2099-01-01" })], "A");
     assert.equal(await sync(), true);
@@ -133,9 +135,9 @@ test("the watch follows the plan and ticks off runs", async () => {
     await applyOps(q, [{ t: "session", id: id(1), km: 6 }, { t: "session", id: id(2), gone: true }], "A"); await sync();
     assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => [c.path, c.body.length]), [["/events/bulk-delete", 1], ["/events/bulk", 1]]);
     runs = [{ type: "Run", distance: 4210, start_date_local: `${T}T06:00:00` }, { type: "Run", distance: 2000, start_date_local: `${T}T17:00:00` }, { type: "Ride", distance: 40000, start_date_local: `${T}T10:00:00` }];
-    assert.equal(await sync(), true); const s = (await readAll(q)).sessions.find((x) => x.id === id(1))!; assert.deepEqual([s.on, s.ran], [T, 6.2]);
+    assert.equal(await sync(), true); const s = (await readAll(q, ANN)).sessions.find((x) => x.id === id(1))!; assert.deepEqual([s.on, s.ran], [T, 6.2]);
     assert.equal(calls.filter((c) => c.method !== "GET").length, 0, "a finished run stays on the calendar"); assert.equal(await sync(), false);
-    status = 401; assert.equal(await sync(), true); assert.deepEqual((await readAll(q)).watch, [{ who: "ann", error: "key" }]);
+    status = 401; assert.equal(await sync(), true); assert.deepEqual((await readAll(q, ANN)).watch, [{ who: "ann", error: "key" }]);
   } finally { globalThis.fetch = real; }
 });
 
@@ -145,8 +147,8 @@ test("a run on the wrong day still counts, once", async () => {
   globalThis.fetch = (async (u: string) => Response.json(String(u).includes("/activities") ? [{ type: "Run", distance: 14800, start_date_local: `${T}T06:00:00` }] : {})) as typeof fetch;
   try {
     await applyOps(q, [{ t: "session", id: id(1), who: "Ann", kind: "long", day: Y, km: 15 }], "A");
-    await syncWatches(q, async () => (await readAll(q)).sessions); await syncWatches(q, async () => (await readAll(q)).sessions);
-    const [s] = (await readAll(q)).sessions; assert.deepEqual([s.day, s.on, s.ran], [T, T, 14.8]);
+    await syncWatches(q, async () => (await readAll(q, ANN)).sessions); await syncWatches(q, async () => (await readAll(q, ANN)).sessions);
+    const [s] = (await readAll(q, ANN)).sessions; assert.deepEqual([s.day, s.on, s.ran], [T, T, 14.8]);
   } finally { globalThis.fetch = real; }
 });
 test("the usual shopping comes back by itself, and stays off when taken off", async () => {
@@ -156,34 +158,34 @@ test("the usual shopping comes back by itself, and stays off when taken off", as
   await bought("Milk", [28, 21, 14, 7]); await bought("Eggs", [30, 20, 10, 2]); await bought("Cake", [90, 60, 5]);
   await q("insert into items (id, name, done_at) values (gen_random_uuid(), 'Bread', now() - interval '1 day'), (gen_random_uuid(), 'Tea', now() - interval '1 hour')");
   assert.equal(await tidy(q, T, []), true);
-  let l = (await readAll(q)).items; assert.deepEqual(l.map((i) => [i.name, i.qty, i.by]), [["Tea", "", ""], ["Milk", "2", "auto"]].sort((a, b) => l.findIndex((x) => x.name === a[0]) - l.findIndex((x) => x.name === b[0])));
+  let l = (await readAll(q, ANN)).items; assert.deepEqual(l.map((i) => [i.name, i.qty, i.by]), [["Tea", "", ""], ["Milk", "2", "auto"]].sort((a, b) => l.findIndex((x) => x.name === a[0]) - l.findIndex((x) => x.name === b[0])));
   assert.equal(await tidy(q, T, []), false);
   await applyOps(q, [{ t: "item", id: l.find((i) => i.name === "Milk")!.id, gone: true }], "A"); assert.equal(await tidy(q, T, []), false);
 });
 test("only a missed long run moves, only one day, and only when that is known to be safe", async () => {
   const T = today(), Y = plus(T, -1), M = plus(T, 1), S = (n: number, o: object) => ({ t: "session", id: id(n), who: "Ann", kind: "long", day: Y, km: 14, ...o }) as Op;
-  const after = async (ops: Op[], watched = ["ann"]) => { const q = await fresh(); await applyOps(q, ops, "A"); await tidy(q, T, watched); await tidy(q, plus(T, 1), watched); return (await readAll(q)).sessions.find((s) => s.id === id(1))!.day; };
+  const after = async (ops: Op[], watched = ["ann"]) => { const q = await fresh(); await applyOps(q, ops, "A"); await tidy(q, T, watched); await tidy(q, plus(T, 1), watched); return (await readAll(q, ANN)).sessions.find((s) => s.id === id(1))!.day; };
   assert.equal(await after([S(1, {}), S(2, { kind: "strength", day: T, km: 0 }), S(3, { kind: "easy", day: M, km: 5 })]), T);
   for (const [ops, w] of [[[S(1, {})], []], [[S(1, { on: Y })]], [[S(1, { kind: "easy" })]], [[S(1, {}), S(2, { kind: "easy", day: T })]], [[S(1, {}), S(2, { kind: "steady", day: M })]], [[S(1, {}), S(2, { kind: "race", day: plus(T, 10) })]]] as [Op[], string[]?][]) assert.equal(await after(ops, w), Y);
 });
 test("Sunday evening sums up the week", () => {
   const s = (o: object) => ({ id: "1", goal: null, who: "Ann", time: null, kind: "easy", km: 5, mins: 0, note: "", on: null, felt: null, said: "", ran: null, by: "", ...o }) as Data["sessions"][number];
-  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, time: null, rep: "" as const, remind: null, who: "", on: "2027-01-06", by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
+  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, time: null, rep: "" as const, remind: null, who: "", on: "2027-01-06", mine: false, must: false, by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
   assert.deepEqual(weekText(d, "2027-01-10", "Ann", ["Ann"], "en"), { title: "This week", body: "Ann: 5,2 of 10 km\n1 to-do done\nNext week:\nMon 09:00 Dentist\nSun Long run 12 km" });
   assert.equal(weekText({ events: [], todos: [], sessions: [] }, "2027-01-10", "Ann", ["Ann"], "af"), null);
 });
 
 test("Claude adds once, changes only what exists, and sees no more than it needs", async () => {
   const q = await fresh(), P = ["Ann", "Ben"], a = { shopping: [{ name: "2 milk" }, { name: "milk" }, { name: "rye bread", qty: "1" }], events: [{ name: "Dentist", day: "2027-01-05", time: "09:00", who: "ann" }], todos: [{ name: "Call bank" }], training: [{ kind: "easy" as const, day: "2027-01-05", km: 5.04, who: "Ben" }] };
-  const one = toAdd(a, await readAll(q), P); assert.equal(one.ops.length, 5); assert.equal(opsSchema.safeParse({ ops: one.ops }).success, true);
-  await applyOps(q, one.ops, "Ann"); const d = await readAll(q);
+  const one = toAdd(a, await readAll(q, ANN), P); assert.equal(one.ops.length, 5); assert.equal(opsSchema.safeParse({ ops: one.ops }).success, true);
+  await applyOps(q, one.ops, "Ann"); const d = await readAll(q, ANN);
   assert.deepEqual([toAdd(a, d, P).ops.length, toAdd(a, d, P).there.length], [0, 5]);
   assert.deepEqual([d.events[0].who, d.events[0].remind, d.items.find((i) => i.name === "Milk")!.qty], ["Ann", 30, "2"]);
   assert.throws(() => toAdd({ todos: [{ name: "x", who: "Zed" }] }, d, P), /Ann, Ben/);
   const T = "2027-01-06", c = (o: object) => toChange({ changes: [o as any] }, d, P, T);
   assert.throws(() => c({ id: id(99), done: true }), /Nothing has/); assert.throws(() => c({ id: d.events[0].id, done: true }), /does not apply/); assert.throws(() => c({ id: d.events[0].id }), /Say what/);
   const ops = [...c({ id: d.sessions[0].id, done: true, felt: 2 }), ...c({ id: d.todos[0].id, done: true }), ...c({ id: d.events[0].id, day: "2027-01-07" }), ...c({ id: d.items[0].id, remove: true })];
-  assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ben"); const e = await readAll(q);
+  assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ben"); const e = await readAll(q, ANN);
   assert.deepEqual([e.sessions[0].on, e.sessions[0].felt, e.events[0].day, e.items.length], ["2027-01-05", 2, "2027-01-07", 1]);
   const v = seen(e, "2027-01-05", 3, P, T); assert.deepEqual(v.calendar.map((x) => [x.day, x.events.length, x.training.length]), [["2027-01-05", 0, 1], ["2027-01-07", 1, 0]]); assert.ok(!JSON.stringify(v).includes('"by"'));
 });
@@ -198,27 +200,27 @@ test("older days come back whole from their short form", async () => {
   const q = await fresh(), days = Array.from({ length: 301 }, (_, i) => plus(D, -i)); await applyOps(q, [{ t: "habit", id: id(1), name: "Read", day: days.at(-1)! }], "A");
   for (let i = 0; i < days.length; i += 100) await applyOps(q, days.slice(i, i + 100).map((day, k): Op => ({ t: "mark", id: id(1000 + i + k), habit: id(1), day })), "A");
   await applyOps(q, [250, 100, 5].map((n, i): Op => ({ t: "session", id: id(50 + i), who: "Ann", kind: "easy", day: plus(D, -n), on: plus(D, -n), km: 5 })), "A");
-  const d = await readAll(q); assert.ok(d.marks.length === 61); assert.deepEqual([...kept(id(1), d, d.past)].sort(), [...days].sort()); assert.equal(streak(kept(id(1), d, d.past), D).n, 301);
+  const d = await readAll(q, ANN); assert.ok(d.marks.length === 61); assert.deepEqual([...kept(id(1), d, d.past)].sort(), [...days].sort()); assert.equal(streak(kept(id(1), d, d.past), D).n, 301);
   const both = new Map([D.slice(0, 4), String(+D.slice(0, 4) - 1)].flatMap((y) => [...yearOf(y, "Ann", d, d.past)])); assert.equal(both.size, 301); for (const n of [250, 100, 5]) assert.equal(both.get(plus(D, -n)), 2);
 });
 test("Claude can add a habit and tick it, once a day", async () => {
   const q = await fresh(), P = ["Ann", "Ben"], T = today(), a = { habits: [{ name: "Water", who: "ann" }] };
-  await applyOps(q, toAdd(a, await readAll(q), P).ops, "Ann"); let d = await readAll(q); assert.deepEqual(toAdd(a, d, P).there, ["Water"]);
+  await applyOps(q, toAdd(a, await readAll(q, ANN), P).ops, "Ann"); let d = await readAll(q, ANN); assert.deepEqual(toAdd(a, d, P).there, ["Water"]);
   const h = d.habits[0].id, c = (o: object) => toChange({ changes: [{ id: h, ...o } as any] }, d, P, T);
-  await applyOps(q, c({ done: true }), "Ann"); d = await readAll(q); assert.equal(c({ done: true }).length, 0); assert.equal(seen(d, T, 1, P, T).habits[0].doneToday, true);
-  assert.throws(() => c({ done: true, day: plus(T, 1) }), /today or the past/); assert.throws(() => c({ km: 5 }), /A habit has/); await applyOps(q, c({ done: false }), "Ann"); assert.equal((await readAll(q)).marks.length, 0); assert.deepEqual(c({ remove: true }), [{ t: "habit", id: h, gone: true }]);
+  await applyOps(q, c({ done: true }), "Ann"); d = await readAll(q, ANN); assert.equal(c({ done: true }).length, 0); assert.equal(seen(d, T, 1, P, T).habits[0].doneToday, true);
+  assert.throws(() => c({ done: true, day: plus(T, 1) }), /today or the past/); assert.throws(() => c({ km: 5 }), /A habit has/); await applyOps(q, c({ done: false }), "Ann"); assert.equal((await readAll(q, ANN)).marks.length, 0); assert.deepEqual(c({ remove: true }), [{ t: "habit", id: h, gone: true }]);
 });
 
 test("a to-do reminds once at its time, and a repeating one moves on", async () => {
-  const x = { id: "t", name: "Bins", day: "2027-01-04", time: "07:00", who: "", rep: "week" as const, remind: 10, on: null, by: "" }, from = moment("2027-01-04", "00:30"), [j] = dueBetween([], from, from + 36 * 3_600_000, [x]);
+  const x = { id: "t", name: "Bins", day: "2027-01-04", time: "07:00", who: "", rep: "week" as const, remind: 10, on: null, mine: false, must: false, by: "" }, from = moment("2027-01-04", "00:30"), [j] = dueBetween([], from, from + 36 * 3_600_000, [x]);
   if (j.kind !== "todo") throw 0;
   assert.equal(new Date(j.due).toISOString(), "2027-01-04T04:50:00.000Z"); assert.deepEqual(eventText(x, j, "en", j.due), { title: "Bins", body: "In 10 minutes" });
   assert.ok(todoDue(j, x) && !todoDue(j, { ...x, on: "2027-01-04" }) && !todoDue(j, { ...x, day: "2027-01-11" }) && !todoDue(j, { ...x, remind: null }) && !todoDue(j, undefined));
   assert.equal(dueBetween([], from, from + 36 * 3_600_000, [{ ...x, time: null }, { ...x, remind: null }, { ...x, on: "2027-01-04" }, { ...x, day: null }]).length, 0);
   for (const [day, now, rep, want] of [["2027-01-04", "2027-01-04", "week", "2027-01-11"], ["2027-01-04", "2027-01-20", "week", "2027-01-25"], ["2027-01-04", "2027-01-03", "week", "2027-01-11"], ["2027-01-31", "2027-02-01", "month", "2027-02-28"], ["2027-01-04", "2027-01-06", "day", "2027-01-07"]] as const) assert.equal(nextTime({ day, rep }, now), want);
   assert.deepEqual(["2027-01-04", "2027-01-05", "2027-01-11"].map((d) => todosOn([x], d).length), [1, 0, 1]);
-  const q = await fresh(), T = today(), P = ["Ann"]; await applyOps(q, toAdd({ todos: [{ name: "Tablets", time: "08:00", repeat: "day" }] }, await readAll(q), P).ops, "Ann"); const d = await readAll(q), t = d.todos[0]; assert.deepEqual([t.day, t.time, t.rep, t.remind], [T, "08:00", "day", 0]);
-  await applyOps(q, toChange({ changes: [{ id: t.id, done: true }] }, d, P, T), "Ann"); assert.deepEqual((await readAll(q)).todos.map((y) => [y.day, y.on]), [[plus(T, 1), null]]);
+  const q = await fresh(), T = today(), P = ["Ann"]; await applyOps(q, toAdd({ todos: [{ name: "Tablets", time: "08:00", repeat: "day" }] }, await readAll(q, ANN), P).ops, "Ann"); const d = await readAll(q, ANN), t = d.todos[0]; assert.deepEqual([t.day, t.time, t.rep, t.remind], [T, "08:00", "day", 0]);
+  await applyOps(q, toChange({ changes: [{ id: t.id, done: true }] }, d, P, T), "Ann"); assert.deepEqual((await readAll(q, ANN)).todos.map((y) => [y.day, y.on]), [[plus(T, 1), null]]);
 });
 
 test("a week of meals becomes one list", () => {
@@ -233,8 +235,8 @@ test("a week of meals becomes one list", () => {
 });
 test("ingredients go on the list and come off again", async () => {
   const start: Op[] = [{ t: "item", id: id(1), name: "Milk", qty: "2", cat: "dairy" }, { t: "item", id: id(2), name: "Cheese", cat: "dairy" }, { t: "recipe", id: id(3), name: "Tacos", lines: "500 g mince\n1 onion\nCheese\nSalt" }, { t: "recipe", id: id(4), name: "Pie", lines: "1 kg mince\n1 litre milk\n2 onions" }, { t: "meal", id: id(5), name: "Tacos", day: D, recipe: id(3) }, { t: "meal", id: id(6), name: "Pie", day: D, recipe: id(4) }];
-  const q = await fresh(); await applyOps(q, start, "A"); const d0 = await readAll(q), row = (d: Data, m: number, r: number) => ({ t: "meal" as const, id: id(m), name: "", lines: d.recipes.find((x) => x.id === id(r))!.lines });
-  const see = (d: Data) => Object.fromEntries(d.items.filter((i) => !i.done).map((i) => [i.name, i.qty])), go = async (ops: Op[]) => { assert.equal(ops.length ? opsSchema.safeParse({ ops }).success : true, true); await applyOps(q, ops, "A"); return readAll(q); };
+  const q = await fresh(); await applyOps(q, start, "A"); const d0 = await readAll(q, ANN), row = (d: Data, m: number, r: number) => ({ t: "meal" as const, id: id(m), name: "", lines: d.recipes.find((x) => x.id === id(r))!.lines });
+  const see = (d: Data) => Object.fromEntries(d.items.filter((i) => !i.done).map((i) => [i.name, i.qty])), go = async (ops: Op[]) => { assert.equal(ops.length ? opsSchema.safeParse({ ops }).success : true, true); await applyOps(q, ops, "A"); return readAll(q, ANN); };
   const a = putOn([row(d0, 5, 3)], d0), d1 = await go(a.ops); assert.deepEqual([see(d1), a.count, d1.meals.find((m) => m.id === id(5))!.shopped], [{ Milk: "2", Cheese: "", Mince: "500 g", Onion: "1" }, 2, true]);
   assert.deepEqual(see(after(d0, a.ops)), see(d1)); assert.deepEqual(see(after(d1, a.undo)), see(d0));
   const b = putOn([row(d1, 6, 4)], d1, [], new Set(["Mince", "Milk", "Onions"])), d2 = await go(b.ops); assert.deepEqual(see(d2), { Milk: "2 + 1 l", Cheese: "", Mince: "1,5 kg", Onion: "1", Onions: "2" });
@@ -242,7 +244,7 @@ test("ingredients go on the list and come off again", async () => {
   const e = await go(takeOff([{ t: "meal", id: id(5) }, { t: "meal", id: id(6) }], d2).ops); assert.deepEqual([see(e), e.meals.map((m) => [m.shopped, m.list])], [{ Milk: "2", Cheese: "" }, [[false, []], [false, []]]]);   // what was there before is as it was
   const f = after(e, putOn([row(e, 5, 3)], e).ops), mince = f.items.find((i) => i.name === "Mince")!, g = after(f, [{ t: "item", id: mince.id, done: true }]), h = after(g, takeOff([{ t: "meal", id: id(5) }], g).ops); assert.deepEqual([h.items.find((i) => i.id === mince.id)?.done, see(h)], [true, { Milk: "2", Cheese: "" }]);   // bought is bought
   const r = after(e, putOn([{ t: "recipe", id: id(3), name: "", lines: "500 g mince" }], e).ops), m = after(r, handOver(r.recipes[0], id(5), r.items)); assert.deepEqual([m.recipes[0].list, m.meals[0].list.length, m.meals[0].shopped], [[], 1, true]);
-  await applyOps(q, putOn([row(e, 5, 3)], e).ops, "A"); const w = await readAll(q); assert.deepEqual(see(after(w, toChange({ changes: [{ id: id(5), remove: true }] }, w, [], D))), { Milk: "2", Cheese: "" });   // through Claude too
+  await applyOps(q, putOn([row(e, 5, 3)], e).ops, "A"); const w = await readAll(q, ANN); assert.deepEqual(see(after(w, toChange({ changes: [{ id: id(5), remove: true }] }, w, [], D))), { Milk: "2", Cheese: "" });   // through Claude too
   assert.deepEqual([takeAway("1,5 kg", "500 g"), takeAway("3", "3"), takeAway("2 + 500 g", "500 g"), takeAway("2", "1 kg"), takeAway("", "1")], ["1 kg", "", "2", "2", ""]);
 });
 test("a recipe line becomes something to buy", () => {
@@ -276,6 +278,33 @@ test("the others hear what was added, once, and in one message", async () => {
   await add([{ t: "item", id: id(7), name: "Rice" }]); await quiet("6 minutes"); await add([{ t: "item", id: id(8), name: "Tea" }]); assert.equal((await takeNews(q, "Ann"))!.items.length, 2);   // a long session does not wait for ever
   await add([{ t: "item", id: id(10), name: "Old" }]); await quiet("20 hours"); assert.deepEqual(newsText((await takeNews(q, "Ann"))!, "Ann", "en"), []);
 });
+test("private things reach nobody else, and nobody else can change them", async () => {
+  const q = await fresh(), ann = { id: "u1", name: "Ann" }, ben = { id: "u2", name: "Ben" }, names = (d: Data) => [...d.todos, ...d.habits].map((x) => x.name).sort();
+  await applyOps(q, [{ t: "todo", id: id(1), name: "Gift", day: D, mine: true }, { t: "todo", id: id(2), name: "Bins", day: D }, { t: "habit", id: id(3), name: "Read", day: D, mine: true }, { t: "habit", id: id(4), name: "Walk", day: D }, { t: "mark", id: id(5), habit: id(3), day: D }, { t: "mark", id: id(6), habit: id(4), day: D }], "Ann", "u1");
+  await q("insert into marks (id, habit, day) values (gen_random_uuid(), $1, current_date - 100)", [id(3)]);
+  const b = await readAll(q, ben), a = await readAll(q, ann); assert.deepEqual([names(b), names(a)], [["Bins", "Walk"], ["Bins", "Gift", "Read", "Walk"]]);
+  assert.equal(/Gift|Read|u1/.test(JSON.stringify(b)) || JSON.stringify(b).includes(id(3)), false); assert.equal(JSON.stringify(a).includes("u1"), false); assert.ok(a.past.of[`h:${id(3)}`]);
+  assert.deepEqual(a.todos.map((x) => [x.name, x.mine]), [["Gift", true], ["Bins", false]]);
+  // Ben knows the ids and tries anyway
+  await applyOps(q, [{ t: "todo", id: id(1), name: "Seen", mine: false }, { t: "todo", id: id(1), gone: true }, { t: "habit", id: id(3), mine: true }, { t: "mark", id: id(5), gone: true }, { t: "mark", id: id(7), habit: id(3), day: "2027-01-05" }, { t: "todo", id: id(2), mine: true }], "Ben", "u2");
+  assert.deepEqual(names(await readAll(q, ann)), names(a)); assert.equal((await readAll(q, ann)).marks.length, 2); assert.deepEqual(names(await readAll(q, ben)), names(b));   // and he cannot hide what she shared
+  await applyOps(q, [{ t: "todo", id: id(1), mine: false }], "Ann", "u1"); assert.ok(names(await readAll(q, ben)).includes("Gift"));
+  await applyOps(q, [{ t: "todo", id: id(1), mine: true }], "Ann", "u1"); assert.ok(!names(await readAll(q, ben)).includes("Gift"));
+  const all = (await readAll(q, "everyone")).todos.find((x) => x.name === "Gift")!; assert.deepEqual([canSee(all.owner, ann), canSee(all.owner, ben), canSee("?ann", ann), canSee("?ann", ben), canSee("", ben)], [true, false, true, false, true]);
+  const n = await watchFor(q, [{ t: "todo", id: id(9), name: "Secret", day: D, mine: true }], "Ann", "u1"); await applyOps(q, [{ t: "todo", id: id(9), name: "Secret", day: D, mine: true }], "Ann", "u1"); assert.equal(await n(), false);   // and no message about it
+  assert.equal(names(await readAll(q, { id: "u3", name: "" })).includes("Gift"), false);
+});
+test("a low day moves only what can wait, and more energy brings it back", () => {
+  const T = "2027-01-05", x = (n: number, o: object = {}) => ({ id: id(n), name: `t${n}`, day: T, time: null, who: "", rep: "" as const, remind: null, on: null, mine: true, must: false, by: "", ...o });
+  const all = [x(1, { must: true }), x(2), x(3), x(4, { time: "09:00" }), x(5, { mine: false }), x(6, { rep: "week" }), x(7, { day: "2027-01-03" }), x(8, { day: "2027-01-06" }), x(9, { day: null })], put = (l: typeof all, ops: Op[]) => ops.reduce((d, o) => applyOp(d, o, ""), { ...EMPTY, todos: l } as Data).todos as typeof all;
+  const low = fit("low", all, [], T, null), after = put(all, low.ops); assert.deepEqual(low.ops.map((o) => o.id).sort(), [id(2), id(3), id(7)]); assert.ok(low.ops.every((o) => (o as { day: string }).day > "2027-01-06"));   // tomorrow has something already
+  assert.equal(new Set(low.ops.map((o) => (o as { day: string }).day)).size, 3);
+  assert.equal(fit("low", after, [], T, low.mood).ops.length, 0);
+  const full = fit("full", after, [], T, low.mood); assert.deepEqual(put(after, full.ops).filter((d) => d.mine && d.day === T).length, 6); assert.deepEqual(full.mood.moved, {});
+  const few = [x(1), x(2), x(3), x(4), x(5)]; assert.equal(fit("half", few, [], T, null).count, 2);
+  const hand = after.map((d) => (d.id === id(2) ? { ...d, day: "2027-01-20" } : d)); assert.ok(!fit("full", hand, [], T, low.mood).ops.some((o) => o.id === id(2)));   // moved by hand stays there
+  assert.ok(fit("full", after, [], "2027-01-06", low.mood).ops.length === 0);   // yesterday's mood is over
+});
 test("a jar says how much a month is needed", () => {
   const jar = { id: "j", name: "America", goal: 40000, due: "2027-08-01", kind: "trip" as const, by: "" }, P = (amount: number, day: string) => ({ id: day + amount, jar: "j", amount, day, by: "" });
   assert.deepEqual(jarState(jar, [], "2026-12-28"), { has: 0, month: 0, need: 5000, steps: [100, 500, 1000] });
@@ -293,9 +322,9 @@ test("a helper reaches the shopping list and nothing else", async () => {
 });
 test("Claude can plan a week of meals", async () => {
   const q = await fresh(), a = { recipes: [{ name: "Tacos", ingredients: ["500 g mince", "2 tomatoes"] }], meals: [{ name: "tacos", day: "2027-01-05" }, { name: "Toast", day: "2027-01-05", slot: "breakfast" as const }] };
-  const { ops } = toAdd(a, await readAll(q), []); assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ann"); const d = await readAll(q);
+  const { ops } = toAdd(a, await readAll(q, ANN), []); assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ann"); const d = await readAll(q, ANN);
   assert.equal(d.meals.find((m) => m.slot === "dinner")!.recipe, d.recipes[0].id); assert.equal(toAdd({ meals: a.meals }, d, []).ops.length, 0); assert.equal(toAdd({ recipes: a.recipes }, d, []).ops[0].id, d.recipes[0].id);
   const v = seen(d, "2027-01-05", 1, [], "2027-01-05"); assert.deepEqual(v.meals.map((m) => m.name), ["Toast", "tacos"]);
-  await applyOps(q, toChange({ changes: [{ id: v.meals[1].id, day: "2027-01-06" }] }, d, [], "2027-01-05"), "Ann"); assert.equal((await readAll(q)).meals.find((m) => m.slot === "dinner")!.day, "2027-01-06");
+  await applyOps(q, toChange({ changes: [{ id: v.meals[1].id, day: "2027-01-06" }] }, d, [], "2027-01-05"), "Ann"); assert.equal((await readAll(q, ANN)).meals.find((m) => m.slot === "dinner")!.day, "2027-01-06");
   assert.equal(morningText({ ...d, events: [], todos: [], sessions: [] }, "2027-01-05", "Ann", ["Ann"], "en")!.body, "Dinner: tacos");
 });

@@ -11,6 +11,8 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Training has moved to its own app. Sessions still show on Today and the calendar, and nothing here makes new plans. `lib/plan.ts` and `lib/watch.ts` stay until that app has taken them over. `lib/plan.ts` builds the plan by fixed rules, and a test holds it to them: long runs grow at most 2 km, weeks about a tenth, every fourth week is lighter, and a long run is never more of a week than the usual weekly km can carry. Change the rules only with care for the person running them.
 - Watches: `lib/watch.ts` sends runs through intervals.icu and reads back what was run. Steps use heart rate zones, because pace targets have been reported to get lost on the way to the Forerunner 965. If Garmin approves direct access to its Training API, replace only the bottom half of that file.
 - Reminders: `lib/remind.ts` decides what is due, `lib/jobs.ts` puts it in Vercel Queues with a delay. There is no cron: a nightly `tick` job plans the next night, and opening the app starts it again if it ever stopped. The queue can deliver twice, so the `sent` table decides.
+- Private: to-dos and habits have an `owner` on the server; the phone only sees `mine`. `readAll` takes who is asking, and `applyOps` refuses changes to someone else's. `"everyone"` is for the server's own jobs and must never reach a phone. Events are always shared. Never weaken this; a test tries to get around it.
+- Mine: one person's own page (`components/mine.tsx`). `lib/energy.ts` moves their own untimed, unstarred tasks to quieter days on a low day and brings them back. The level itself stays on the phone.
 - News: when someone adds to the shopping list or calendar, `lib/news.ts` notes it in the same transaction and a queue job tells the others after 30 quiet seconds, in one message. Ticks, changes, undo and the nightly housekeeping are not news.
 - By itself: `lib/auto.ts` is the nightly housekeeping (old ticks, usual shopping, a missed long run). It must be safe to run twice, and never guess about training.
 - Claude: `/mcp` offers three tools from `lib/claude.ts`, behind the same family list. They make the same ops as the phones and go through `lib/save.ts`.
@@ -29,7 +31,7 @@ Private app for one couple and their household, used mostly on iPhones from the 
 ## Rules
 - No sign-in bypass in this repo, not even for tests.
 - No secrets in the repo. Settings go in Vercel.
-- Look: old Cape fruit crate labels. Each tab is its own label with one strong field and a flat scene in `components/label.tsx`: green Today, blue Calendar, crimson Meals, orange Shopping. Accent colours come from `data-tab` in `globals.css`. One typeface, Gabarito. No gradients, glass or generic dashboard cards.
+- Look: old Cape fruit crate labels. Each tab is its own label with one strong field and a flat scene in `components/label.tsx`: green Today, blue Calendar, plum Mine, crimson Meals, orange Shopping. Accent colours come from `data-tab` in `globals.css`. One typeface, Gabarito. No gradients, glass or generic dashboard cards.
 - Touch targets at least 44px. Check at 390px wide, light and dark.
 
 ## Next, in this order

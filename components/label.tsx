@@ -1,5 +1,6 @@
 // The header pictures. Each tab is its own fruit crate label: one strong field, flat shapes, light from the upper left.
 import type { ReactNode } from "react";
+import type { Level } from "@/lib/energy";
 import type { Tab } from "./planner";
 
 const rays = (x: number, y: number) => Array.from({ length: 13 }, (_, i) => { const a = (Math.PI / 12) * i, b = 0.055, p = (r: number) => `${(x - Math.cos(r) * 2400).toFixed(1)},${(y - Math.sin(r) * 2400).toFixed(1)}`; return `M${x},${y}L${p(a - b)}L${p(a + b)}Z`; }).join("");
@@ -55,7 +56,24 @@ const Pot = () => (
   </>
 );
 
-export function Label({ tab, hour }: { tab: Tab; hour: number }) {
-  const scene: Record<Tab, ReactNode> = { today: <Day hour={hour} />, cal: <Farm />, meals: <Pot />, shop: <Crate /> };
+/** An enamel mug, as full as its owner feels, beside a notebook. */
+const Mug = ({ level }: { level: Level }) => {
+  const y = { low: 150, half: 124, full: 96 }[level];
+  return (
+    <>
+      <path d={rays(300, 124)} fill="#6b3a80" />
+      <path d="M-2000,202L20,198Q220,180 400,186V202Z" fill="#c98a45" /><path d="M-2000,206L20,202Q220,185 400,191V206Z" fill="#a86c2e" />
+      <path d="M176,190L196,150L268,158L252,196Z" fill="#fdf3d8" /><path d="M186,190L205,152" stroke="#d8343f" strokeWidth="3" /><path d="M214,164l42,5M210,173l40,5M206,182l30,4" stroke="#b9a98a" strokeWidth="3" strokeLinecap="round" /><path d="M226,196L282,150" stroke="#ffc94d" strokeWidth="7" strokeLinecap="round" />
+      <path d="M364,100h12a20,20 0 0 1 20,20v14a24,24 0 0 1 -26,24" fill="none" stroke="#fff" strokeWidth="10" strokeLinecap="round" />
+      <path d="M282,78H372V172Q372,186 358,186H296Q282,186 282,172Z" fill="#fff" /><path d="M352,82H372V172Q372,186 358,186H338Q352,184 352,170Z" fill="#dccbe6" />
+      <path d={`M291,${y}H363V168Q363,177 354,177H300Q291,177 291,168Z`} fill="#6b3f2a" /><path d={`M291,${y}H363V${y + 7}H291Z`} fill="#a86c2e" />
+      <path d="M278,76H376V84H278Z" fill="#17191c" />
+      {level !== "low" && <g fill="none" stroke="#e6d3f0" strokeWidth="6" strokeLinecap="round"><path d="M310,62q-10,-12 0,-22t0,-20" />{level === "full" && <path d="M342,62q-10,-12 0,-22t0,-20" />}</g>}
+    </>
+  );
+};
+
+export function Label({ tab, hour, level = "half" }: { tab: Tab; hour: number; level?: Level }) {
+  const scene: Record<Tab, ReactNode> = { today: <Day hour={hour} />, mine: <Mug level={level} />, cal: <Farm />, meals: <Pot />, shop: <Crate /> };
   return <svg className="pic" viewBox="0 0 400 200" aria-hidden="true">{scene[tab]}</svg>;
 }

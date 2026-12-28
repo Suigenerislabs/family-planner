@@ -6,7 +6,7 @@ import { EMPTY, type Op } from "@/lib/types";
 import { family as people, who, type Who } from "@/lib/who";
 
 const no = (status: number, body: object = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-const all = async (q: Query, me: Who) => no(200, { ...(await readAll(q)), me: { id: me.id, name: me.name }, people: people() });
+const all = async (q: Query, me: Who) => no(200, { ...(await readAll(q, { id: me.id, name: by(me) })), me: { id: me.id, name: me.name }, people: people() });
 
 /** A helper's answer has the same shape, with everything but the list left empty. */
 const list = async (q: Query, me: Who) => no(200, { ...EMPTY, ...(await readList(q)), picture: null, past: { from: "", of: {} }, onWatch: [], watch: [], me: { id: me.id, name: me.name }, people: [], helper: true });

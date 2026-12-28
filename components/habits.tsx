@@ -21,11 +21,13 @@ function Row({ h, c }: { h: Habit; c: Ctx }) {
     </li>
   );
 }
-export function Habits(c: Ctx) {
-  const { t } = c, near = (h: Habit) => (h.who === c.me ? 0 : h.who ? 2 : 1), add = () => c.edit({ t: "habit", fresh: true, row: { id: crypto.randomUUID(), name: "", who: c.people.includes(c.me) ? c.me : "", day: c.today, by: "" } });
+/** On someone's own page: the habits only they see. On Today: those kept together. */
+export function Habits({ mine = false, ...c }: Ctx & { mine?: boolean }) {
+  const { t } = c, near = (h: Habit) => (h.who === c.me ? 0 : h.who ? 2 : 1), add = () => c.edit({ t: "habit", fresh: true, row: { id: crypto.randomUUID(), name: "", who: mine && c.people.includes(c.me) ? c.me : "", day: c.today, mine, by: "" } }), list = c.habits.filter((h) => !!h.mine === mine);
+  if (!mine && !list.length) return null;
   return (
-    <section><h2>{t.habits}{c.habits.length > 0 && <button onClick={add}>{t.habitNew}</button>}</h2>
-      {c.habits.length ? <ul>{[...c.habits].sort((a, b) => near(a) - near(b)).map((h) => <Row key={h.id} h={h} c={c} />)}</ul> : <><p className="mute">{t.habitNone}</p><button className="link" onClick={add}>{t.habitNew}</button></>}
+    <section><h2>{mine ? t.habits : t.habitsBoth}{list.length > 0 && <button onClick={add}>{t.habitNew}</button>}</h2>
+      {list.length ? <ul>{[...list].sort((a, b) => near(a) - near(b)).map((h) => <Row key={h.id} h={h} c={c} />)}</ul> : <><p className="mute">{t.habitNone}</p><button className="link" onClick={add}>{t.habitNew}</button></>}
     </section>
   );
 }

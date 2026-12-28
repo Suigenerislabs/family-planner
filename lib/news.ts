@@ -18,7 +18,7 @@ export async function watchFor(q: Query, ops: Op[], by: string, user = ""): Prom
   return async () => fresh.length > 0 && (await q(`insert into news (id, kind, who, user_id)
       select id, 'item', $2, $3 from items where id = any($1::uuid[]) and gone_at is null and done_at is null
       union all select id, 'event', $2, $3 from events where id = any($1::uuid[]) and gone_at is null
-      union all select id, 'todo', $2, $3 from todos where id = any($1::uuid[]) and gone_at is null and done_on is null and day is not null
+      union all select id, 'todo', $2, $3 from todos where id = any($1::uuid[]) and gone_at is null and done_on is null and day is not null and owner = ''
     on conflict (id) do update set who = $2, user_id = $3, at = clock_timestamp(), told = null returning id`, [fresh, by, user])).rows.length > 0;
 }
 
@@ -32,7 +32,7 @@ export async function takeNews(q: Query, by: string): Promise<News | null> {
   const ids = rows.filter((r) => r.fresh).map((r) => r.id);
   const { rows: items } = await q("select i.name, i.qty from items i join news n on n.id = i.id where i.id = any($1::uuid[]) and i.gone_at is null and i.done_at is null order by n.at, i.created_at", [ids]);
   const { rows: days } = await q(`select name, to_char(day, 'YYYY-MM-DD') as day, to_char(at, 'HH24:MI') as time from events where id = any($1::uuid[]) and gone_at is null
-    union all select name, to_char(day, 'YYYY-MM-DD'), to_char(at, 'HH24:MI') from todos where id = any($1::uuid[]) and gone_at is null and done_on is null and day is not null order by 2, 3 nulls first`, [ids]);
+    union all select name, to_char(day, 'YYYY-MM-DD'), to_char(at, 'HH24:MI') from todos where id = any($1::uuid[]) and gone_at is null and done_on is null and day is not null and owner = '' order by 2, 3 nulls first`, [ids]);
   return { ids: rows.map((r) => r.id), user: rows[0].user_id, items, days };
 }
 export const putBack = (q: Query, ids: string[]) => q("update news set told = null where id = any($1::uuid[])", [ids]);

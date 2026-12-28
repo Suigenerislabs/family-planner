@@ -1,6 +1,6 @@
 import { minutes, onDay, plus } from "@/lib/days";
 import { say, type Ctx } from "./planner";
-import { Habits, Year } from "./habits";
+import { Habits } from "./habits";
 import { Jars } from "./jars";
 import { Tonight } from "./meals";
 import { Picture } from "./picture";
@@ -32,7 +32,7 @@ function Strip(c: Ctx) {
 
 export function Today(c: Ctx) {
   const { t, today, todos, events, items } = c, on = onDay(events, today), train = c.sessions.filter((s) => s.day === today);
-  const open = todos.filter((d) => !d.on), late = open.filter((d) => d.day && d.day < today), rest = open.filter((d) => !d.day || d.day >= today).sort((a, b) => (a.day === today ? 0 : a.day ? 2 : 1) - (b.day === today ? 0 : b.day ? 2 : 1) || (a.day ?? "").localeCompare(b.day ?? "") || (a.time ?? "99").localeCompare(b.time ?? "99"));
+  const open = todos.filter((d) => !d.on && (!d.mine || (d.day && d.day <= today))), late = open.filter((d) => !d.mine && d.day && d.day < today), rest = open.filter((d) => d.mine || !d.day || d.day >= today).sort((a, b) => (a.day === today ? 0 : a.day ? 2 : 1) - (b.day === today ? 0 : b.day ? 2 : 1) || (a.day ?? "").localeCompare(b.day ?? "") || (a.time ?? "99").localeCompare(b.time ?? "99"));
   const done = todos.filter((d) => d.on === today), soon = Array.from({ length: 7 }, (_, i) => plus(today, i + 1)).map((d) => ({ d, rows: onDay(events, d).filter((e) => e.rep !== "day") })).filter((x) => x.rows.length);
   const listed = new Set(items.filter((i) => !i.done).map((i) => i.name.toLowerCase())), low = c.often.filter((o) => !listed.has(o.name.toLowerCase())).slice(0, 8);
   return (
@@ -43,7 +43,6 @@ export function Today(c: Ctx) {
       {late.length > 0 && <section><h2>{t.late}<button onClick={() => c.send(late.map((d) => ({ t: "todo", id: d.id, day: today })))}>{t.move}</button></h2><ul>{late.map((d) => <TodoRow key={d.id} d={d} c={c} />)}</ul></section>}
       <section><h2>{t.todo}</h2>{rest.length + done.length ? <ul>{[...rest, ...done].map((d) => <TodoRow key={d.id} d={d} c={c} />)}</ul> : <p className="mute">{t.todoNone}</p>}</section>
       <Habits {...c} />
-      <Year who={c.me} c={c} />
       {low.length > 0 && <section><h2>{t.low}</h2><div className="low">{low.map((o) => <button key={o.name} onClick={() => c.buy(o.name)}>{o.name}</button>)}</div></section>}
       <section><h2>{t.soon}</h2>{soon.length ? soon.map(({ d, rows }) => <div key={d} className="soon"><h3>{d === plus(today, 1) ? t.tomorrow : say(d, c.lang, { weekday: "long", day: "numeric", month: "long" })}</h3><ul>{rows.map((e) => <EventRow key={e.id} e={e} day={d} c={c} />)}</ul></div>) : <p className="mute">{t.soonNone}</p>}</section>
       <Jars {...c} />

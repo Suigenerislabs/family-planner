@@ -12,6 +12,7 @@ const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
 export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: Editing; close: () => void }) {
   const box = useRef<HTMLDialogElement>(null), [ask, setAsk] = useState(false), { row } = what;
+  const own = what.t === "todo" || what.t === "habit" ? what.row : null, [mine, setMine] = useState(!!own?.mine), self = people.includes(c.me) ? c.me : "";
   useEffect(() => { box.current?.showModal(); }, []);
   const shut = () => box.current?.close();
   function save(e: FormEvent<HTMLFormElement>) {
@@ -23,9 +24,9 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
       return shut();
     }
     if (!name) return;
-    if (what.t === "habit") send([{ t: "habit", id, name, who: people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
+    if (what.t === "habit") send([{ t: "habit", id, name, mine, who: mine ? self : people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
     else if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
-    else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, who: people.length ? g("who") : what.row.who }]); }
+    else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, mine, who: mine ? self : people.length ? g("who") : what.row.who }]); }
     else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
     shut();
   }
@@ -39,6 +40,8 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
     const old = what.row.skip; send([{ t: "event", id: row.id, skip: [...old, what.day] }]); say(t.removed(what.row.name), () => send([{ t: "event", id: row.id, skip: old }])); shut();
   }
   const who = (v: string, none = t.all) => people.length > 0 && <label>{t.who}<select name="who" defaultValue={v}><option value="">{none}</option>{[...new Set([...people, ...(v ? [v] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>;
+  // Only whoever made a thing can keep it to themselves, so that nothing disappears from the other phone.
+  const sees = own && (own.mine || own.by === c.me || ("fresh" in what && what.fresh)) && <fieldset><legend>{t.seenBy}</legend><div className="views">{[true, false].map((v) => <button type="button" key={String(v)} aria-pressed={v === mine} onClick={() => setMine(v)}>{v ? t.onlyYou : t.bothOfUs}</button>)}</div></fieldset>;
   const repeat = (v: Rep) => <label>{t.rep}<select name="rep" defaultValue={v}>{(["", "day", "week", "month", "year"] as const).map((r) => <option key={r} value={r}>{t.reps[r]}</option>)}</select></label>;
   const remind = (v: number | null, zero = t.reminds(0)) => <label>{t.remind}<select name="remind" defaultValue={v ?? ""}>{[...new Set([...REMIND, v])].sort((a, b) => (a ?? -1) - (b ?? -1)).map((m) => <option key={String(m)} value={m ?? ""}>{m === 0 ? zero : t.reminds(m)}</option>)}</select></label>;
   const e = what.t === "event" ? what.row : null;
@@ -56,9 +59,9 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
         {what.t === "todo" && <>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={what.row.day ?? ""} /></label><label>{t.time}<input type="time" name="time" defaultValue={what.row.time ?? ""} /></label></div>
           <div className="two">{remind(what.row.time ? what.row.remind : 0, t.atTime)}{repeat(what.row.rep ?? "")}</div>
-          {who(what.row.who)}
+          {sees}{!mine && who(what.row.who)}
         </>}
-        {what.t === "habit" && <>{who(what.row.who, t.together)}{!what.fresh && <fieldset><legend>{t.last7}</legend><div className="wd">{Array.from({ length: 7 }, (_, i) => plus(c.today, i - 6)).map((d) => <button type="button" key={d} aria-label={word(d, c.lang, { weekday: "long", day: "numeric", month: "long" })} aria-pressed={c.marks.some((m) => m.habit === row.id && m.day === d)} onClick={() => send(flip(c, row.id, d))}>{word(d, c.lang, { weekday: "short" }).slice(0, 2)}</button>)}</div></fieldset>}</>}
+        {what.t === "habit" && <>{sees}{!mine && who(what.row.who, t.together)}{!what.fresh && <fieldset><legend>{t.last7}</legend><div className="wd">{Array.from({ length: 7 }, (_, i) => plus(c.today, i - 6)).map((d) => <button type="button" key={d} aria-label={word(d, c.lang, { weekday: "long", day: "numeric", month: "long" })} aria-pressed={c.marks.some((m) => m.habit === row.id && m.day === d)} onClick={() => send(flip(c, row.id, d))}>{word(d, c.lang, { weekday: "short" }).slice(0, 2)}</button>)}</div></fieldset>}</>}
         {e && <>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={e.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={e.time ?? ""} /></label></div>
           <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label>{repeat(e.rep)}</div>

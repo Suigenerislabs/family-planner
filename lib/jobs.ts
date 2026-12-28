@@ -8,13 +8,13 @@ import { db } from "./db.ts";
 import { date, plus } from "./days.ts";
 import { dueBetween, eventText, isFor, jobKey, morningText, stillDue, todoDue, weekText, type Job } from "./remind.ts";
 import { newsText, putBack, QUIET, takeNews } from "./news.ts";
-import { readAll, type Query } from "./store.ts";
+import { canSee, readAll, type Query } from "./store.ts";
 import { syncWatches, watchKeys } from "./watch.ts";
 import type { Lang } from "./words.ts";
 
 const TOPIC = "family", HOUR = 3_600_000;
 const q: Query = (s, p) => db().query(s, p);
-type Phone = { endpoint: string; name: string; lang: Lang; keys: { p256dh: string; auth: string } };
+type Phone = { endpoint: string; user_id?: string; name: string; lang: Lang; keys: { p256dh: string; auth: string } };
 
 /** Puts jobs in the queue for their own time. Asking twice is harmless: each has a key, and `sent` is the last word. */
 async function later(jobs: Job[]) {
@@ -26,7 +26,7 @@ async function later(jobs: Job[]) {
 }
 /** The next day and a half of reminders. A nightly job repeats this, and starts the job for the nights after. */
 export async function plan() {
-  const { events, todos } = await readAll(q), now = Date.now(), t = today();
+  const { events, todos } = await readAll(q, "everyone"), now = Date.now(), t = today();
   await later(dueBetween(events, now, now + 36 * HOUR, todos));
   for (const d of [t, plus(t, 1), plus(t, 2)]) for (const [kind, at] of [["morning", "06:30"], ["tick", "03:10"], ["week", "18:30"]] as const) if (kind !== "week" || date(d).getDay() === 0) if (moment(d, at) > now) await later([{ kind, day: d, due: moment(d, at) }]);
 }
@@ -61,7 +61,7 @@ export async function watches(now = false) {
   const c = await db().connect(), one: Query = (s, p) => c.query(s, p);
   try {
     if (!(await one("select pg_try_advisory_lock(727275) as ok")).rows[0].ok) return void (checked = 0);
-    try { if (await syncWatches(one, async () => (await readAll(one)).sessions)) await one("update list_version set v = v + 1"); }
+    try { if (await syncWatches(one, async () => (await readAll(one, "everyone")).sessions)) await one("update list_version set v = v + 1"); }
     finally { await one("select pg_advisory_unlock(727275)"); }
   } finally { c.release(); }
 }
@@ -103,13 +103,14 @@ export async function run(j: Job) {
   if (j.kind === "news") return news(j);
   if (j.kind === "tick") { await watches(true); if (await night()) await watches(true); await plan(); await q("delete from sent where at < now() - interval '14 days'"); await q("delete from news where at < now() - interval '14 days'"); return; }
   if (Date.now() - j.due > 2 * HOUR) return;
-  const all = await readAll(q), phones = (await q("select endpoint, name, lang, keys from phones")).rows as Phone[], names = phones.map((p) => p.name);
+  const all = await readAll(q, "everyone"), phones = (await q("select endpoint, user_id, name, lang, keys from phones")).rows as Phone[], names = phones.map((p) => p.name);
   const event = j.kind === "event" ? all.events.find((e) => e.id === j.id) : undefined, todo = j.kind === "todo" ? all.todos.find((x) => x.id === j.id) : undefined, thing = event ?? todo;
   if ((j.kind === "event" && !stillDue(j, event)) || (j.kind === "todo" && !todoDue(j, todo))) return;
   let failed: unknown;
   for (const p of phones) {
-    if (thing && !isFor(thing.who, p.name, names)) continue;
-    const text = thing ? eventText(thing, j, p.lang) : j.kind === "week" ? weekText(all, j.day, p.name, names, p.lang) : morningText(all, j.day, p.name, names, p.lang);
+    const me = { id: p.user_id ?? "", name: p.name }, own = { ...all, todos: all.todos.filter((x) => canSee(x.owner, me)) };   // private to-dos go to nobody else's phone
+    if ((todo && !canSee(todo.owner, me)) || (thing && !todo?.mine && !isFor(thing.who, p.name, names))) continue;
+    const text = thing ? eventText(thing, j, p.lang) : j.kind === "week" ? weekText(own, j.day, p.name, names, p.lang) : morningText(own, j.day, p.name, names, p.lang);
     if (!text) continue;
     const key = `${jobKey(j)}-${p.endpoint}`;
     if (!(await q("insert into sent (key) values ($1) on conflict do nothing returning key", [key])).rows.length) continue;

@@ -17,5 +17,5 @@ export async function caller(ctx: unknown): Promise<Caller> {
   const info = (ctx as { http?: { authInfo?: unknown } })?.http?.authInfo;
   if (!isClerkAuthInfo(info as never)) return { stop: "Not signed in." };
   const me = await whoIs((info as { extra: { userId: string } }).extra.userId);
-  return me.ok ? { name: me.name } : { stop: "This planner is private to one family." };
+  return me.ok ? { id: me.id, name: me.name } : { stop: "This planner is private to one family." };
 }
