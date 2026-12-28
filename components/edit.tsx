@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CATS } from "@/lib/groceries";
 import type { Kind } from "@/lib/plan";
-import type { Event, Item, Op, Rep, Session, Todo } from "@/lib/types";
-import type { Ctx } from "./planner";
+import { plus } from "@/lib/days";
+import type { Event, Habit, Item, Jar, Op, Rep, Session, Todo } from "@/lib/types";
+import { flip } from "./habits";
+import { say as word, type Ctx } from "./planner";
 
-export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean };
+export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean } | { t: "habit"; row: Habit; fresh?: boolean } | { t: "jar"; row: Jar; fresh?: boolean };
 const REMIND = [null, 0, 10, 30, 60, 120, 1440];
 const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
-export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editing; close: () => void }) {
+export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: Editing; close: () => void }) {
   const box = useRef<HTMLDialogElement>(null), [ask, setAsk] = useState(false), { row } = what;
   useEffect(() => { box.current?.showModal(); }, []);
   const shut = () => box.current?.close();
@@ -21,7 +23,9 @@ export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editin
       return shut();
     }
     if (!name) return;
-    if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
+    if (what.t === "habit") send([{ t: "habit", id, name, who: people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
+    else if (what.t === "jar") { const goal = Math.round(parseFloat(g("goal").replace(/\s/g, "").replace(",", ".")) || 0); if (goal < 1 || goal > 1e8) return; send([{ t: "jar", id, name, goal }]); }
+    else if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
     else if (what.t === "todo") send([{ t: "todo", id, name, day: g("day") || null, who: g("who") }]);
     else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
     shut();
@@ -35,7 +39,7 @@ export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editin
     if (what.t !== "event") return;
     const old = what.row.skip; send([{ t: "event", id: row.id, skip: [...old, what.day] }]); say(t.removed(what.row.name), () => send([{ t: "event", id: row.id, skip: old }])); shut();
   }
-  const who = (v: string) => people.length > 0 && <label>{t.who}<select name="who" defaultValue={v}><option value="">{t.all}</option>{[...new Set([...people, ...(v ? [v] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>;
+  const who = (v: string, none = t.all) => people.length > 0 && <label>{t.who}<select name="who" defaultValue={v}><option value="">{none}</option>{[...new Set([...people, ...(v ? [v] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>;
   const e = what.t === "event" ? what.row : null;
   return (
     <dialog ref={box} onClose={close} onClick={(x) => { if (x.target === box.current) shut(); }}>
@@ -49,6 +53,8 @@ export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editin
         </>}
         {what.t === "item" && <><label>{t.qty}<input name="qty" defaultValue={what.row.qty} maxLength={40} /></label><label>{t.aisle}<select name="cat" defaultValue={what.row.cat}>{CATS.map((c) => <option key={c} value={c}>{t.cats[c]}</option>)}</select></label></>}
         {what.t === "todo" && <><label>{t.day}<input type="date" name="day" defaultValue={what.row.day ?? ""} /></label>{who(what.row.who)}</>}
+        {what.t === "habit" && <>{who(what.row.who, t.together)}{!what.fresh && <fieldset><legend>{t.last7}</legend><div className="wd">{Array.from({ length: 7 }, (_, i) => plus(c.today, i - 6)).map((d) => <button type="button" key={d} aria-label={word(d, c.lang, { weekday: "long", day: "numeric", month: "long" })} aria-pressed={c.marks.some((m) => m.habit === row.id && m.day === d)} onClick={() => send(flip(c, row.id, d))}>{word(d, c.lang, { weekday: "short" }).slice(0, 2)}</button>)}</div></fieldset>}</>}
+        {what.t === "jar" && <label>{t.jarGoal}<input name="goal" inputMode="numeric" defaultValue={what.row.goal || ""} maxLength={12} required /></label>}
         {e && <>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={e.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={e.time ?? ""} /></label></div>
           <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label><label>{t.rep}<select name="rep" defaultValue={e.rep}>{(["", "day", "week", "month", "year"] as const).map((r) => <option key={r} value={r}>{t.reps[r]}</option>)}</select></label></div>
@@ -57,7 +63,7 @@ export function Edit({ what, close, t, people, send, say }: Ctx & { what: Editin
         </>}
         <button className="main">{t.save}</button>
         {ask ? <><button type="button" className="off" onClick={skip}>{t.delOne}</button><button type="button" className="off" onClick={remove}>{t.delAll}</button></>
-          : !(what.t === "session" && what.fresh) && <button type="button" className="off" onClick={() => (e?.rep ? setAsk(true) : remove())}>{what.t === "item" ? t.remove : t.del}</button>}
+          : !("fresh" in what && what.fresh) && <button type="button" className="off" onClick={() => (e?.rep ? setAsk(true) : remove())}>{what.t === "item" ? t.remove : t.del}</button>}
         <button type="button" className="plain" onClick={shut}>{t.close}</button>
       </form>
     </dialog>

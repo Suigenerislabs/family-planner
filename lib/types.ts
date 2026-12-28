@@ -6,15 +6,20 @@ export type Event = { id: string; name: string; day: string; time: string | null
 export type Todo = { id: string; name: string; day: string | null; who: string; on: string | null; by: string };   // `on` is the day it was done
 export type Goal = { id: string; who: string; name: string; day: string; km: number; by: string };
 export type Session = { id: string; goal: string | null; who: string; day: string; time: string | null; kind: Kind; km: number; mins: number; note: string; on: string | null; felt: number | null; said: string; ran: number | null; by: string };   // `ran` comes from the watch
+export type Habit = { id: string; name: string; who: string; day: string; by: string };   // `day` is the first one
+export type Mark = { id: string; habit: string; day: string; by: string };
+export type Jar = { id: string; name: string; goal: number; by: string };
+export type Put = { id: string; jar: string; amount: number; day: string; by: string };
+export type Past = { from: string; of: Record<string, string> };
 export type Often = { name: string; cat: string };
-export type Data = { items: Item[]; events: Event[]; todos: Todo[]; goals: Goal[]; sessions: Session[] };
-export type State = Data & { v: number; me: { id: string; name: string }; people: string[]; often: Often[]; onWatch: string[]; watch: { who: string; error: string }[] };
+export type Data = { items: Item[]; events: Event[]; todos: Todo[]; goals: Goal[]; sessions: Session[]; habits: Habit[]; marks: Mark[]; jars: Jar[]; puts: Put[] };
+export type State = Data & { v: number; me: { id: string; name: string }; people: string[]; past: Past; often: Often[]; onWatch: string[]; watch: { who: string; error: string }[] };
 
 type Change<T, K extends string> = { t: K; id: string; gone?: boolean } & Partial<Omit<T, "id" | "by" | "ran">>;
 /** One change to one thing. With everything in NEED it also creates the thing if it is missing. */
-export type Op = Change<Item, "item"> | Change<Event, "event"> | Change<Todo, "todo"> | Change<Goal, "goal"> | Change<Session, "session">;
+export type Op = Change<Item, "item"> | Change<Event, "event"> | Change<Todo, "todo"> | Change<Goal, "goal"> | Change<Session, "session"> | Change<Habit, "habit"> | Change<Mark, "mark"> | Change<Jar, "jar"> | Change<Put, "put">;
 
-export const NEED = { item: ["name"], event: ["name", "day"], todo: ["name"], goal: ["name", "day"], session: ["kind", "day"] } as const;
+export const NEED = { item: ["name"], event: ["name", "day"], todo: ["name"], goal: ["name", "day"], session: ["kind", "day"], habit: ["name", "day"], mark: ["habit", "day"], jar: ["name", "goal"], put: ["jar", "amount", "day"] } as const;
 export const makes = (op: Op) => NEED[op.t].every((k) => (op as Record<string, unknown>)[k]);
 const BLANK = {
   item: { qty: "", cat: "other", done: false },
@@ -22,9 +27,10 @@ const BLANK = {
   todo: { day: null, who: "", on: null },
   goal: { who: "", km: 0 },
   session: { goal: null, who: "", time: null, km: 0, mins: 0, note: "", on: null, felt: null, said: "", ran: null },
+  habit: { who: "" }, mark: {}, jar: {}, put: {},
 };
-const WHERE = { item: "items", event: "events", todo: "todos", goal: "goals", session: "sessions" } as const;
-export const EMPTY: Data = { items: [], events: [], todos: [], goals: [], sessions: [] };
+const WHERE = { item: "items", event: "events", todo: "todos", goal: "goals", session: "sessions", habit: "habits", mark: "marks", jar: "jars", put: "puts" } as const;
+export const EMPTY: Data = { items: [], events: [], todos: [], goals: [], sessions: [], habits: [], marks: [], jars: [], puts: [] };
 
 /** The same rule the server follows, so the screen can change before the server answers. */
 export function applyOp(d: Data, op: Op, by: string): Data {

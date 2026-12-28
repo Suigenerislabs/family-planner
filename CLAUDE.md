@@ -13,6 +13,7 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Reminders: `lib/remind.ts` decides what is due, `lib/jobs.ts` puts it in Vercel Queues with a delay. There is no cron: a nightly `tick` job plans the next night, and opening the app starts it again if it ever stopped. The queue can deliver twice, so the `sent` table decides.
 - By itself: `lib/auto.ts` is the nightly housekeeping (old ticks, usual shopping, a missed long run). It must be safe to run twice, and never guess about training.
 - Claude: `/mcp` offers three tools from `lib/claude.ts`, behind the same family list. They make the same ops as the phones and go through `lib/save.ts`.
+- Habits: `lib/habits.ts` counts the days. Ticks older than 60 days travel as one short string per habit (`past`), so the phone never downloads a year of rows.
 - Offline: `public/sw.js` keeps the page and its code. The cache name also appears in `components/planner.tsx`.
 - Tables: add a new numbered file in `db/`. Never edit one that has been deployed. They run on each deploy.
 - Words: everything on screen lives in `lib/words.ts`, in English and Afrikaans.
@@ -25,5 +26,4 @@ Private app for one couple and their household, used mostly on iPhones from the 
 
 ## Next, in this order
 1. Meals that fill the shopping list.
-2. Habits with a streak that forgives a missed day.
-3. Optional: a private read-only feed so events also show in Apple Calendar.
+2. Optional: a private read-only feed so events also show in Apple Calendar.

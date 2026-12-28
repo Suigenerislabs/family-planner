@@ -9,6 +9,7 @@ import { quick } from "../lib/quick.ts";
 import { moment, today } from "../lib/clock.ts";
 import { dueBetween, eventText, isFor, morningText, stillDue, weekText } from "../lib/remind.ts";
 import { nextBuy, tidy } from "../lib/auto.ts";
+import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
 import { plus } from "../lib/days.ts";
 import { asText, syncWatches, watchKeys } from "../lib/watch.ts";
@@ -28,10 +29,12 @@ const OPS: Op[] = [
   { t: "event", id: id(4), name: "Dentist", day: D, time: "16:00", mins: 45, who: "A" }, { t: "event", id: id(4), time: null, note: "bring card" }, { t: "event", id: id(5), name: "Swim", day: D, rep: "week", skip: ["2027-01-05"] }, { t: "event", id: id(6), name: "No day" }, { t: "event", id: id(5), until: "2030-01-01" }, { t: "event", id: id(5), until: null },
   { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true },
   { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
+  { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
+  { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
 ];
 test("the phone predicts the server, and sending twice changes nothing", async () => {
   assert.equal(opsSchema.safeParse({ ops: OPS }).success, true);
-  const q = await fresh(), pick = ({ items, events, todos, goals, sessions }: Data) => Object.fromEntries(Object.entries({ items, events, todos, goals, sessions }).map(([k, v]) => [k, [...(v as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id))]));
+  const q = await fresh(), pick = ({ items, events, todos, goals, sessions, habits, marks, jars, puts }: Data) => Object.fromEntries(Object.entries({ items, events, todos, goals, sessions, habits, marks, jars, puts }).map(([k, v]) => [k, [...(v as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id))]));
   await applyOps(q, OPS, "A"); const one = pick(await readAll(q));
   await applyOps(q, OPS, "A"); assert.deepEqual(pick(await readAll(q)), one);
   assert.deepEqual(pick(OPS.reduce<Data>((d, o) => applyOp(d, o, "A"), EMPTY)), one);
@@ -44,7 +47,7 @@ test("undo brings a deleted thing back whole", async () => {
   await applyOps(q, [{ t: "event", ...rest, gone: false }], "B"); assert.deepEqual((await readAll(q)).events.find((x) => x.id === e.id), e);
 });
 test("bad changes are refused", () => {
-  for (const o of [{}, { t: "item", id: "1" }, { t: "x", id: id(1) }, { t: "event", id: id(1), day: "2027-02-30" }, { t: "event", id: id(1), time: "25:00" }, { t: "event", id: id(1), rep: "hour" }, { t: "todo", id: id(1), added_by: "z" }, { t: "item", id: id(1), name: "x".repeat(121) }]) assert.equal(opsSchema.safeParse({ ops: [o] }).success, false, JSON.stringify(o));
+  for (const o of [{}, { t: "item", id: "1" }, { t: "x", id: id(1) }, { t: "event", id: id(1), day: "2027-02-30" }, { t: "event", id: id(1), time: "25:00" }, { t: "event", id: id(1), rep: "hour" }, { t: "todo", id: id(1), added_by: "z" }, { t: "item", id: id(1), name: "x".repeat(121) }, { t: "put", id: id(1), jar: id(2), amount: 0, day: D }, { t: "put", id: id(1), jar: id(2), amount: 1.5, day: D }]) assert.equal(opsSchema.safeParse({ ops: [o] }).success, false, JSON.stringify(o));
 });
 test("repeats land on the right days", () => {
   const e = (o: Partial<Event>): Event[] => [{ id: "1", name: "x", day: "2027-01-31", time: null, mins: 60, who: "", rep: "", until: null, skip: [], note: "", remind: null, by: "", ...o }];
@@ -178,4 +181,25 @@ test("Claude adds once, changes only what exists, and sees no more than it needs
   assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ben"); const e = await readAll(q);
   assert.deepEqual([e.sessions[0].on, e.sessions[0].felt, e.events[0].day, e.items.length], ["2027-01-05", 2, "2027-01-07", 1]);
   const v = seen(e, "2027-01-05", 3, P, T); assert.deepEqual(v.calendar.map((x) => [x.day, x.events.length, x.training.length]), [["2027-01-05", 0, 1], ["2027-01-07", 1, 0]]); assert.ok(!JSON.stringify(v).includes('"by"'));
+});
+
+test("a row of days survives a miss only with a rest day saved", () => {
+  const T = "2027-03-20", S = (...ago: number[]) => { const r = streak(new Set(ago.map((n) => plus(T, -n))), T); return [r.n, r.rest, r.rested.size]; }, to = (a: number, b: number) => Array.from({ length: a - b + 1 }, (_, i) => a - i);
+  assert.deepEqual(S(), [0, 0, 0]); assert.deepEqual(S(0), [1, 0, 0]); assert.deepEqual(S(2, 1), [2, 0, 0]); assert.deepEqual(S(3, 2), [0, 0, 0]); assert.deepEqual(S(3, 2, 0), [1, 0, 0]);
+  assert.deepEqual(S(...to(8, 2)), [7, 0, 1]); assert.deepEqual(S(...to(9, 3)), [0, 0, 1]); assert.deepEqual(S(...to(30, 1)), [30, 2, 0]); assert.deepEqual(S(...to(20, 5), 2, 1, 0), [19, 0, 2]);
+});
+test("older days come back whole from their short form", async () => {
+  assert.equal(bits(["2027-01-01", "2027-01-03", "2028-01-01"], "2027-01-01", 4), "1010"); assert.deepEqual(pastDays({ from: "2027-01-01", of: { x: "0101" } }, "x"), ["2027-01-02", "2027-01-04"]);
+  const q = await fresh(), days = Array.from({ length: 301 }, (_, i) => plus(D, -i)); await applyOps(q, [{ t: "habit", id: id(1), name: "Read", day: days.at(-1)! }], "A");
+  for (let i = 0; i < days.length; i += 100) await applyOps(q, days.slice(i, i + 100).map((day, k): Op => ({ t: "mark", id: id(1000 + i + k), habit: id(1), day })), "A");
+  await applyOps(q, [250, 100, 5].map((n, i): Op => ({ t: "session", id: id(50 + i), who: "Ann", kind: "easy", day: plus(D, -n), on: plus(D, -n), km: 5 })), "A");
+  const d = await readAll(q); assert.ok(d.marks.length === 61); assert.deepEqual([...kept(id(1), d, d.past)].sort(), [...days].sort()); assert.equal(streak(kept(id(1), d, d.past), D).n, 301);
+  const both = new Map([D.slice(0, 4), String(+D.slice(0, 4) - 1)].flatMap((y) => [...yearOf(y, "Ann", d, d.past)])); assert.equal(both.size, 301); for (const n of [250, 100, 5]) assert.equal(both.get(plus(D, -n)), 2);
+});
+test("Claude can add a habit and tick it, once a day", async () => {
+  const q = await fresh(), P = ["Ann", "Ben"], T = today(), a = { habits: [{ name: "Water", who: "ann" }] };
+  await applyOps(q, toAdd(a, await readAll(q), P).ops, "Ann"); let d = await readAll(q); assert.deepEqual(toAdd(a, d, P).there, ["Water"]);
+  const h = d.habits[0].id, c = (o: object) => toChange({ changes: [{ id: h, ...o } as any] }, d, P, T);
+  await applyOps(q, c({ done: true }), "Ann"); d = await readAll(q); assert.equal(c({ done: true }).length, 0); assert.equal(seen(d, T, 1, P, T).habits[0].doneToday, true);
+  assert.throws(() => c({ done: true, day: plus(T, 1) }), /today or the past/); assert.throws(() => c({ km: 5 }), /A habit has/); await applyOps(q, c({ done: false }), "Ann"); assert.equal((await readAll(q)).marks.length, 0); assert.deepEqual(c({ remove: true }), [{ t: "habit", id: h, gone: true }]);
 });

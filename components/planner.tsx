@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { date, iso } from "@/lib/days";
 import { guessCat, parseLines } from "@/lib/groceries";
 import { quick, type Kind } from "@/lib/quick";
-import type { Data, Op } from "@/lib/types";
+import type { Data, Op, Past, Session } from "@/lib/types";
 import { useFamily } from "@/lib/use-family";
 import { words, type Lang, type Words } from "@/lib/words";
 import { Calendar } from "./calendar";
@@ -15,7 +15,7 @@ import { Today, todayTitle } from "./today";
 import { Training, trainTitle } from "./training";
 
 export type Ctx = Data & {
-  t: Words; lang: Lang; today: string; now: number; me: string; onWatch: string[]; watch: { who: string; error: string }[]; people: string[]; often: { name: string; cat: string }[];
+  t: Words; lang: Lang; today: string; now: number; me: string; onWatch: string[]; watch: { who: string; error: string }[]; people: string[]; past: Past; often: { name: string; cat: string }[];
   send: (ops: Op[]) => void; edit: (e: Editing) => void; say: (text: string, undo?: () => void) => void; buy: (raw: string) => void; go: (tab: Tab) => void;
 };
 export type Tab = "today" | "cal" | "train" | "shop";
@@ -32,6 +32,9 @@ async function keepForOffline() {
 }
 
 export const say = (s: string, lang: Lang, o: Intl.DateTimeFormatOptions) => date(s).toLocaleDateString(lang === "af" ? "af-ZA" : "en-ZA", o);
+
+/** How much of a plan has been run, from 0 to 1. */
+const along = (all: Session[], goal: string) => { const s = all.filter((x) => x.goal === goal), sum = s.reduce((n, x) => n + x.km, 0); return sum ? Math.min(1, s.reduce((n, x) => n + (x.on ? x.ran ?? x.km : 0), 0) / sum) : 0; };
 
 export function Planner() {
   const { state, data, waiting, problem, stranger, send } = useFamily();
@@ -82,7 +85,7 @@ export function Planner() {
     }
     setText(""); setPick(null);
   }
-  const ctx: Ctx = { t, lang, today, now: clock ? clock.getHours() * 60 + clock.getMinutes() : 0, ...data, me: state?.me.name ?? "", onWatch: state?.onWatch ?? [], watch: state?.watch ?? [], people, often, send, edit: setEditing, say: tell, buy, go: (x) => { location.hash = x === "today" ? "" : x; } };
+  const ctx: Ctx = { t, lang, today, now: clock ? clock.getHours() * 60 + clock.getMinutes() : 0, ...data, me: state?.me.name ?? "", onWatch: state?.onWatch ?? [], watch: state?.watch ?? [], people, past: state?.past ?? { from: "", of: {} }, often, send, edit: setEditing, say: tell, buy, go: (x) => { location.hash = x === "today" ? "" : x; } };
   const typed = text.split(/\n|,/).pop()!.trim().toLowerCase(), listed = new Set(items.filter((i) => !i.done).map((i) => i.name.toLowerCase()));
   const chips = tab === "shop" ? often.filter((o) => !listed.has(o.name.toLowerCase()) && (!typed || o.name.toLowerCase().includes(typed))).slice(0, 6) : [];
   const goal = data.goals.find((g) => g.id === goalId) ?? data.goals.find((g) => g.who === state?.me.name) ?? data.goals[0];
@@ -92,7 +95,7 @@ export function Planner() {
   return (
     <>
       <header className={tab}>
-        <Label tab={tab} hour={clock?.getHours() ?? 9} />
+        <Label tab={tab} hour={clock?.getHours() ?? 9} along={tab === "train" && goal ? along(data.sessions, goal.id) : null} />
         <div className="top"><button className="lang" onClick={() => { const l = lang === "en" ? "af" : "en"; setLang(l); try { localStorage.setItem("lang", l); } catch {} }}>{t.lang}</button><UserButton /></div>
         <h1>{!state || !today ? "\u00a0" : tab === "today" ? todayTitle(ctx) : tab === "cal" ? t.tabs.cal : tab === "train" ? trainTitle(ctx, goal) : t.title}</h1>
         <p>{!state || !today ? "\u00a0" : tab === "shop" ? (left ? t.left(left) : t.none) : tab === "train" && goal ? `${goal.name}, ${say(goal.day, lang, { day: "numeric", month: "long" })}` : say(today, lang, { weekday: "long", day: "numeric", month: "long" })}</p>

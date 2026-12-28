@@ -29,6 +29,12 @@ Then add one setting in Vercel and redeploy: `WATCH_KEYS`, as `Name=key,Name=key
 
 Easy, steady and long runs for the next ten days are sent. intervals.icu passes about a week of them to Garmin, and the watch picks them up when it syncs. Once a run is recorded, its session ticks itself off with the real distance. Strength sessions and the race stay in the app.
 
+## Habits and savings
+
+- A habit takes one tap a day, for one person or kept together. Seven kept days earn a spare day, two at most, and a missed day uses one by itself. The three dots beside a habit open the last seven days, for a forgotten tick.
+- On Training, a runner moves along the road as the plan is run, and every run, strength session and habit fills a dot in the year.
+- A savings jar is filled in by hand. It has no link to a bank.
+
 ## What it does by itself
 
 - Reminds you 30 minutes before timed events, sends the day's plan at 06:30, and sums up the week on Sunday at 18:30.

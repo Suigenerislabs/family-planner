@@ -6,7 +6,8 @@ import { today } from "./clock.ts";
 import { gap, onDay, plus } from "./days.ts";
 import { guessCat, parseLines } from "./groceries.ts";
 import { opsSchema, type Query, readAll } from "./store.ts";
-import type { Data, Op } from "./types.ts";
+import { kept, streak } from "./habits.ts";
+import type { Data, Op, Past } from "./types.ts";
 
 export type Caller = { name: string } | { stop: string };
 export type Deps = { q: Query; save: (ops: Op[], by: string) => Promise<void>; caller: (ctx: unknown) => Promise<Caller>; people: () => string[] };
@@ -22,11 +23,12 @@ export const addShape = z.object({
   shopping: z.array(z.object({ name: name.describe("One thing, such as \"Milk\""), qty: z.string().max(40).optional().describe("Such as \"2\" or \"1 kg\"") })).max(50).optional(),
   events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
   todos: z.array(z.object({ name, day: day.optional(), who: who.optional() })).max(30).optional(),
+  habits: z.array(z.object({ name, who: who.optional().describe("Leave out for one kept together") })).max(10).optional().describe("A new habit to tick every day"),
   training: z.array(z.object({ kind: run, day, time: time.optional(), km: km.optional(), mins: mins.optional(), who, note: note.optional() })).max(30).optional(),
 });
 export const changeShape = z.object({
   changes: z.array(z.object({
-    id: z.uuid().describe("From see_planner"), remove: z.boolean().optional(), done: z.boolean().optional().describe("Shopping, to-dos and training"),
+    id: z.uuid().describe("From see_planner"), remove: z.boolean().optional(), done: z.boolean().optional().describe("Shopping, to-dos, training and habits. A habit is ticked for `day`, or today"),
     name: name.optional(), day: day.optional(), time: time.nullable().optional(), mins: mins.optional(), who: z.string().max(40).optional(), note: note.optional(), qty: z.string().max(40).optional(), remind: remind.optional(), km: km.optional(), kind: run.optional(),
     felt: z.number().int().min(1).max(5).optional().describe("Training: 1 easy to 5 too hard"),
   })).min(1).max(30),
@@ -42,7 +44,7 @@ const person = (w: string | undefined, people: string[]) => {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Asking twice adds once: what is already there is reported instead. */
-export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: string; cat: string }[] }, people: string[]) {
+export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: string; cat: string }[] }, people: string[], now = today()) {
   const ops: Op[] = [], there: string[] = [], id = () => randomUUID(), had = (n: string) => { there.push(n); return true; };
   const asked = new Set<string>(), twice = (k: string) => asked.has(k.toLowerCase()) || !asked.add(k.toLowerCase());
   for (const s of a.shopping ?? []) {
@@ -58,6 +60,11 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
     if (twice(`t${x.name}`) || (d.todos.some((y) => !y.on && same(y.name, x.name)) && had(x.name))) continue;
     ops.push({ t: "todo", id: id(), name: x.name, day: x.day ?? null, who: person(x.who, people) });
   }
+  for (const h of a.habits ?? []) {
+    const w = person(h.who, people);
+    if (twice(`h${w}${h.name}`) || (d.habits.some((x) => same(x.name, h.name) && same(x.who, w)) && had(h.name))) continue;
+    ops.push({ t: "habit", id: id(), name: h.name, who: w, day: now });
+  }
   for (const s of a.training ?? []) {
     const w = person(s.who, people);
     if (twice(`s${w}${s.day}${s.kind}`) || (d.sessions.some((y) => y.day === s.day && y.kind === s.kind && same(y.who, w)) && had(`${s.kind} on ${s.day}`))) continue;
@@ -68,11 +75,19 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
 
 const FITS = { item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
 export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string[], now: string): Op[] {
-  return a.changes.map(({ id, remove, done, ...set }): Op => {
-    const t = d.items.some((x) => x.id === id) ? "item" : d.events.some((x) => x.id === id) ? "event" : d.todos.some((x) => x.id === id) ? "todo" : d.sessions.some((x) => x.id === id) ? "session" : null;
+  return a.changes.flatMap(({ id, remove, done, ...set }): Op | Op[] => {
+    const h = d.habits.find((x) => x.id === id);
+    if (h && !remove) {
+      const day = set.day ?? now, on = d.marks.filter((m) => m.habit === id && m.day === day);
+      if (Object.keys(set).some((k) => k !== "day" && k !== "name" && k !== "who" && (set as Record<string, unknown>)[k] !== undefined)) throw new Told("A habit has a name, a person, and days that are done or not. Nothing was changed.");
+      if (day > now || gap(day, now) > 60) throw new Told("A habit can be ticked for today or the past 60 days. Nothing was changed.");
+      return [...(set.name || set.who !== undefined ? [{ t: "habit", id, ...(set.name ? { name: set.name } : {}), ...(set.who !== undefined ? { who: person(set.who, people) } : {}) } as Op] : []), ...(done === undefined ? [] : !done ? on.map((m): Op => ({ t: "mark", id: m.id, gone: true })) : on.length ? [] : [{ t: "mark", id: randomUUID(), habit: id, day } as Op])];
+    }
+    const t = d.items.some((x) => x.id === id) ? "item" : d.events.some((x) => x.id === id) ? "event" : d.todos.some((x) => x.id === id) ? "todo" : d.sessions.some((x) => x.id === id) ? "session" : h ? "habit" : null;
     if (!t) throw new Told(`Nothing has the id ${id}. Look again with see_planner. Nothing was changed.`);
     if (remove) return { t, id, gone: true } as Op;
-    const asked = Object.entries({ ...set, done }).filter(([, v]) => v !== undefined), odd = asked.find(([k]) => !(FITS[t] as readonly string[]).includes(k));
+    const asked = Object.entries({ ...set, done }).filter(([, v]) => v !== undefined), odd = t === "habit" ? undefined : asked.find(([k]) => !(FITS[t] as readonly string[]).includes(k));
+    if (t === "habit") throw new Told("Say what to change. Nothing was changed.");
     if (odd) throw new Told(`${odd[0]} does not apply to this ${t}. Nothing was changed.`);
     if (!asked.length) throw new Told("Say what to change. Nothing was changed.");
     const old = d.sessions.find((x) => x.id === id);
@@ -83,12 +98,14 @@ export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string
   });
 }
 
-export function seen(d: Data, from: string, days: number, people: string[], now: string) {
+export function seen(d: Data & { past: Past }, from: string, days: number, people: string[], now: string) {
   const range = Array.from({ length: days }, (_, i) => plus(from, i)), drop = (o: object) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k !== "by" && v !== null && v !== "" && v !== 0));
   return {
     today: now, people,
     calendar: range.map((day) => ({ day, events: onDay(d.events, day).map(({ skip, until, day: _, ...e }) => drop(e)), training: d.sessions.filter((s) => s.day === day).map(({ goal, day: _, ...s }) => drop({ ...s, felt: s.felt })) })).filter((x) => x.events.length || x.training.length),
     todos: d.todos.filter((x) => !x.on).map(drop), shopping: d.items.filter((i) => !i.done).map(({ done, cat, ...i }) => ({ ...drop(i), aisle: cat })), races: d.goals.map((g) => ({ ...drop(g), daysToGo: gap(now, g.day) })),
+    habits: d.habits.map((h) => { const days = kept(h.id, d, d.past), s = streak(days, now); return { id: h.id, name: h.name, who: h.who || "together", doneToday: days.has(now), daysInRow: s.n, restDaysSaved: s.rest }; }),
+    savings: d.jars.map((j) => ({ name: j.name, savedRand: d.puts.filter((p) => p.jar === j.id).reduce((n, p) => n + p.amount, 0), goalRand: j.goal })),
   };
 }
 
@@ -106,12 +123,12 @@ export function tools(server: McpServer, { q, save, caller, people }: Deps) {
   const store = async (ops: Op[], by: string) => { const ok = opsSchema.safeParse({ ops }); if (!ok.success) throw new Told("Something in that does not fit the planner. Nothing was changed."); await save(ok.data.ops as Op[], by); };
 
   server.registerTool("see_planner", {
-    title: "See the family planner", description: "The family's calendar, training, to-dos and shopping list. Use it for any question about their days, and to find the id of something before changing it.",
+    title: "See the family planner", description: "The family's calendar, training, to-dos, shopping list, habits and savings jars. Use it for any question about their days, and to find the id of something before changing it.",
     inputSchema: z.object({ from: day.optional().describe("First day, YYYY-MM-DD. Default today"), days: z.number().int().min(1).max(62).optional().describe("Default 14") }), annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ from, days }, ctx) => guard(ctx, async () => seen(await readAll(q), from ?? today(), days ?? 14, people(), today())));
 
   server.registerTool("add_to_planner", {
-    title: "Add to the family planner", description: "Adds shopping, calendar events, to-dos or training sessions, any mix in one call. Both phones show them within seconds, timed events remind by themselves, and runs go to the watch. Use one entry per thing. Things already there are not added twice.",
+    title: "Add to the family planner", description: "Adds shopping, calendar events, to-dos, habits or training sessions, any mix in one call. Both phones show them within seconds, timed events remind by themselves, and runs go to the watch. Use one entry per thing. Things already there are not added twice.",
     inputSchema: addShape, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (a, ctx) => guard(ctx, async (by) => {
     const { ops, there } = toAdd(a, await readAll(q), people());
@@ -123,5 +140,5 @@ export function tools(server: McpServer, { q, save, caller, people }: Deps) {
   server.registerTool("change_planner", {
     title: "Change the family planner", description: "Ticks off, moves, edits or removes things by id. Get ids from see_planner first. Changing or removing a repeating event affects every repeat. If more than one thing could be meant, ask first.",
     inputSchema: changeShape, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  }, async (a, ctx) => guard(ctx, async (by) => { const ops = toChange(a, await readAll(q), people(), today()); await store(ops, by); return { changed: ops.length }; }));
+  }, async (a, ctx) => guard(ctx, async (by) => { const ops = toChange(a, await readAll(q), people(), today()); if (ops.length) await store(ops, by); return { changed: a.changes.length }; }));
 }

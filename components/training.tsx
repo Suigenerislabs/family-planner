@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { gap, monday, plus } from "@/lib/days";
 import { buildPlan, type Plan } from "@/lib/plan";
 import type { Goal, Op, Session } from "@/lib/types";
+import { Year } from "./habits";
 import { say, type Ctx } from "./planner";
 import { km, SessionRow } from "./rows";
 
@@ -13,6 +14,7 @@ export function Training({ goal, pick, ...c }: Ctx & { goal?: Goal; pick: (id: s
     <>
       {(goals.length > 1 || (goal && making)) && <div className="who">{goals.map((g) => <button key={g.id} aria-pressed={!making && g.id === goal?.id} onClick={() => { setMaking(false); pick(g.id); }}>{g.who || g.name}</button>)}</div>}
       {goal && !making ? <Road key={goal.id} {...c} goal={goal} more={() => setMaking(true)} /> : <Setup {...c} done={(id) => { setMaking(false); pick(id); }} />}
+      {!making && <Year who={goal?.who ?? c.me} c={c} />}
       {goal && !making && <p className="mute care">{t.care}</p>}
     </>
   );

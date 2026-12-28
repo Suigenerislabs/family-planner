@@ -1,5 +1,7 @@
 import { minutes, onDay, plus } from "@/lib/days";
 import { say, type Ctx } from "./planner";
+import { Habits } from "./habits";
+import { Jars } from "./jars";
 import { Remind } from "./remind";
 import { EventRow, SessionRow, TodoRow, tone } from "./rows";
 
@@ -37,8 +39,10 @@ export function Today(c: Ctx) {
       {on.length + train.length > 0 && <section><ul>{on.map((e) => <EventRow key={e.id} e={e} day={today} c={c} />)}{train.map((s) => <SessionRow key={s.id} s={s} c={c} named />)}</ul></section>}
       {late.length > 0 && <section><h2>{t.late}<button onClick={() => c.send(late.map((d) => ({ t: "todo", id: d.id, day: today })))}>{t.move}</button></h2><ul>{late.map((d) => <TodoRow key={d.id} d={d} c={c} />)}</ul></section>}
       <section><h2>{t.todo}</h2>{rest.length + done.length ? <ul>{[...rest, ...done].map((d) => <TodoRow key={d.id} d={d} c={c} />)}</ul> : <p className="mute">{t.todoNone}</p>}</section>
+      <Habits {...c} />
       {low.length > 0 && <section><h2>{t.low}</h2><div className="low">{low.map((o) => <button key={o.name} onClick={() => c.buy(o.name)}>{o.name}</button>)}</div></section>}
       <section><h2>{t.soon}</h2>{soon.length ? soon.map(({ d, rows }) => <div key={d} className="soon"><h3>{d === plus(today, 1) ? t.tomorrow : say(d, c.lang, { weekday: "long", day: "numeric", month: "long" })}</h3><ul>{rows.map((e) => <EventRow key={e.id} e={e} day={d} c={c} />)}</ul></div>) : <p className="mute">{t.soonNone}</p>}</section>
+      <Jars {...c} />
       <Remind {...c} />
     </>
   );

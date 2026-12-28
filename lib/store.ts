@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bits } from "./habits.ts";
 import { makes, type Data, type Op, type State } from "./types.ts";
 
 export type Query = (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
@@ -19,6 +20,10 @@ export const opsSchema = z.object({
       t: z.literal("session"), id, gone, goal: z.uuid().nullable().optional(), who: text(40).optional(), day: day.optional(), time, km, kind: z.enum(["easy", "steady", "long", "strength", "cross", "walk", "race"]).optional(),
       mins: z.number().int().min(0).max(1440).optional(), note: text(500).optional(), on: day.nullable().optional(), felt: z.number().int().min(1).max(5).nullable().optional(), said: text(500).optional(),
     }),
+    z.strictObject({ t: z.literal("habit"), id, name, gone, who: text(40).optional(), day: day.optional() }),
+    z.strictObject({ t: z.literal("mark"), id, gone, habit: z.uuid().optional(), day: day.optional() }),
+    z.strictObject({ t: z.literal("jar"), id, name, gone, goal: z.number().int().min(1).max(1e8).optional() }),
+    z.strictObject({ t: z.literal("put"), id, gone, jar: z.uuid().optional(), amount: z.number().int().min(-1e8).max(1e8).refine((n) => n !== 0).optional(), day: day.optional() }),
   ])).min(1).max(100),
 });
 
@@ -29,13 +34,17 @@ const TABLES = {
   todo: { table: "todos", cols: { name: "name", day: "day", who: "who", on: "done_on" } },
   goal: { table: "goals", cols: { name: "name", day: "day", who: "who", km: "km" } },
   session: { table: "sessions", cols: { goal: "goal", who: "who", day: "day", time: "at", kind: "kind", km: "km", mins: "mins", note: "note", on: "done_on", felt: "felt", said: "said" } },
+  habit: { table: "habits", cols: { name: "name", who: "who", day: "day" } },
+  mark: { table: "marks", cols: { habit: "habit", day: "day" } },
+  jar: { table: "jars", cols: { name: "name", goal: "goal" } },
+  put: { table: "puts", cols: { jar: "jar", amount: "amount", day: "day" } },
 } as const;
 
 export async function version(q: Query): Promise<number> {
   return Number((await q("select v from list_version")).rows[0].v);
 }
 
-export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "often" | "onWatch" | "watch">> {
+export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "past" | "often" | "onWatch" | "watch">> {
   const v = await version(q);   // read first: a change that lands in between is simply fetched again
   const { rows: items } = await q("select id, name, qty, cat, added_by as by, done_at is not null as done from items where gone_at is null order by created_at, id limit 500");
   const { rows: often } = await q("select (array_agg(name order by created_at desc))[1] as name, (array_agg(cat order by created_at desc))[1] as cat from items group by lower(name) order by count(*) desc, max(created_at) desc limit 60");
@@ -46,9 +55,18 @@ export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "often
   const { rows: goals } = await q("select id, who, name, to_char(day, 'YYYY-MM-DD') as day, km::float8 as km, added_by as by from goals where gone_at is null and day > current_date - 30 order by day, id limit 20");
   const { rows: sessions } = await q(`select id, goal, who, to_char(day, 'YYYY-MM-DD') as day, to_char(at, 'HH24:MI') as time, kind, km::float8 as km, mins, note, to_char(done_on, 'YYYY-MM-DD') as "on", felt, said, ran::float8 as ran, added_by as by
     from sessions where gone_at is null and day > current_date - 200 order by day, id limit 1500`);
+  const { rows: habits } = await q("select id, name, who, to_char(day, 'YYYY-MM-DD') as day, added_by as by from habits where gone_at is null order by created_at, id limit 60");
+  const { rows: marks } = await q("select id, habit, to_char(day, 'YYYY-MM-DD') as day, added_by as by from marks where gone_at is null and day >= current_date - 60 order by day, id limit 4000");
+  const { rows: jars } = await q("select id, name, goal, added_by as by from jars where gone_at is null order by created_at, id limit 20");
+  const { rows: puts } = await q("select p.id, p.jar, p.amount, to_char(p.day, 'YYYY-MM-DD') as day, p.added_by as by from puts p where p.gone_at is null order by p.day, p.created_at, p.id limit 5000");
+  // Older days travel as one short string each, so a year of ticks stays small.
+  const [{ from }] = (await q("select to_char(current_date - 370, 'YYYY-MM-DD') as from")).rows;
+  const { rows: old } = await q(`select 'h:' || habit as key, array_agg(distinct to_char(day, 'YYYY-MM-DD')) as days from marks where gone_at is null and day < current_date - 60 and day >= current_date - 370 group by habit
+    union all select 'r:' || who, array_agg(distinct to_char(day, 'YYYY-MM-DD')) from sessions where gone_at is null and done_on is not null and day <= current_date - 200 and day >= current_date - 370 group by who`);
+  const past = { from, of: Object.fromEntries(old.map((o) => [o.key, bits(o.days, from, 370)])) };
   const { rows: sent } = await q("select session from watch_sent");
   const { rows: watch } = await q("select who, error from watch_state order by who");
-  return { v, items, events, todos, goals, sessions, often, onWatch: sent.map((r) => r.session), watch };
+  return { v, items, events, todos, goals, sessions, habits, marks, jars, puts, past, often, onWatch: sent.map((r) => r.session), watch };
 }
 
 /** Call inside a transaction. Sending the same changes twice gives the same result. */
