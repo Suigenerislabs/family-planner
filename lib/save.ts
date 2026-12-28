@@ -9,12 +9,13 @@ import type { Op } from "./types.ts";
 export const then = (...jobs: (() => Promise<unknown>)[]) => after(async () => { for (const j of jobs) await j().catch((e) => console.error("after", (e as Error).message)); });
 
 /** Saves changes together or not at all, then sees to reminders and watches. */
-export async function save(ops: Op[], by: string) {
+export async function save(ops: Op[], by: string, may?: (q: Query) => Promise<boolean>): Promise<boolean> {
   const c = await db().connect(), q: Query = (s, p) => c.query(s, p);
-  try { await q("begin"); await applyOps(q, ops, by); await q("commit"); }
+  try { await q("begin"); if (may && !(await may(q))) { await q("rollback"); return false; } await applyOps(q, ops, by); await q("commit"); }
   catch (e) { await q("rollback").catch(() => {}); throw e; }
   finally { c.release(); }
   const kinds = new Set(ops.map((o) => o.t));
   if (kinds.has("event") || kinds.has("todo")) then(plan);
   if (kinds.has("session") || kinds.has("goal")) then(() => watches(true));
+  return true;
 }

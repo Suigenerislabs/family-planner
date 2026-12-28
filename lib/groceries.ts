@@ -2,11 +2,11 @@
 export const CATS = ["fruit", "meat", "dairy", "bakery", "pantry", "frozen", "drinks", "baby", "home", "other"] as const;
 
 const WORDS: Record<string, string> = {
-  fruit: "apple apples appel appels banana bananas piesang piesangs orange oranges lemoen lemoene lemon lemons suurlemoen naartjie naartjies grape grapes druiwe berries bessies strawberries aarbeie blueberries mango mangoes avo avos avocado avokado pear pears peer pere peach peaches perske perskes watermelon waatlemoen pineapple pynappel tomato tomatoes tamatie tamaties potato potatoes aartappel aartappels onion onions ui uie carrot carrots wortel wortels lettuce slaai blaarslaai spinach spinasie cucumber komkommer pepper peppers soetrissie broccoli cauliflower blomkool mushroom mushrooms sampioen sampioene butternut pumpkin pampoen garlic knoffel ginger gemmer beans boontjies cabbage kool corn mielies herbs kruie coriander basil",
-  meat: "meat vleis chicken hoender beef bees mince maalvleis steak steaks biefstuk lamb lam pork vark bacon spek ham boerewors wors sausage sausages biltong droewors fish vis salmon salm hake stokvis tuna polony chops tjops ribs ribbetjies",
-  dairy: "milk melk cheese kaas butter botter yoghurt yogurt jogurt cream room eggs egg eier eiers feta mozzarella cheddar maas amasi margarine margarien",
+  fruit: "apple apples appel appels banana bananas piesang piesangs orange oranges lemoen lemoene lemon lemons suurlemoen naartjie naartjies grape grapes druiwe berries bessies strawberries aarbeie blueberries mango mangoes avo avos avocado avocados avokado avokados avokadoos pear pears peer pere peach peaches perske perskes watermelon waatlemoen pineapple pynappel tomato tomatoes tamatie tamaties potato potatoes aartappel aartappels onion onions ui uie carrot carrots wortel wortels lettuce slaai blaarslaai spinach spinasie cucumber komkommer pepper peppers soetrissie soetrissies broccoli cauliflower blomkool mushroom mushrooms sampioen sampioene butternut botterskorsie pumpkin pampoen garlic knoffel ginger gemmer beans boontjies cabbage kool corn mielies herbs kruie coriander basil",
+  meat: "meat vleis chicken hoender hoenderborsies beef bees mince maalvleis steak steaks biefstuk lamb lam pork vark bacon spek ham boerewors wors sausage sausages biltong droewors fish vis salmon salm hake stokvis tuna polony chops tjops ribs ribbetjies",
+  dairy: "milk melk cheese kaas butter botter yoghurt yogurt jogurt cream room suurroom eggs egg eier eiers feta mozzarella cheddar maas amasi margarine margarien",
   bakery: "bread brood rolls rolletjies bun buns wrap wraps croissants rusks beskuit pita bagels muffins cake koek",
-  pantry: "rice rys pasta spaghetti macaroni flour meel sugar suiker salt sout oil olie olive vinegar asyn cereal oats hawermout weetbix muesli jam konfyt honey heuning peanut grondboontjiebotter pap maizemeal mieliemeel lentils lensies chickpeas stock spice spices speserye sauce sous mayo mayonnaise mustard mosterd chutney blatjang nuts neute chocolate sjokolade chips biscuits koekies crackers noodles soup sop gels bars marmite",
+  pantry: "rice rys pasta spaghetti macaroni flour meel sugar suiker salt sout oil olie olive vinegar asyn cereal oats hawermout weetbix muesli jam konfyt honey heuning peanut grondboontjiebotter pap maizemeal mieliemeel lentils lensies chickpeas stock aftreksel spice spices speserye sauce sous sojasous botterhoendersous mayo mayonnaise mustard mosterd chutney blatjang nuts neute chocolate sjokolade chips biscuits koekies crackers noodles soup sop gels bars marmite",
   frozen: "frozen bevrore ice ys peas ertjies fries slaptjips",
   drinks: "water juice sap coffee koffie tea tee rooibos coke cola beer bier wine wyn gin tonic soda sparkling cooldrink koeldrank",
   baby: "nappy nappies doek doeke wipes formula purity bibs",
@@ -23,7 +23,7 @@ export function guessCat(name: string, before: { name: string; cat: string }[] =
   return hits.find((c) => STRONG.includes(c)) ?? hits[hits.length - 1] ?? "other";
 }
 
-const UNIT = "x|kg|g|l|ml|pk|packs?|pakkies?|pakke|bags?|sakkies?|sakke|boxes|box|bokse|boks|tins?|blikkies?|blikke|bottles?|bottels?|dozen|dosyn";
+const UNIT = "x|kg|g|l|ml|pk|packs?|pakkies?|pakke|bags?|sakkies?|sakke|boxes|box|bokse|boks|tins?|blikkies?|blikke|bottles?|bottels?|dozen|dosyn|tbsp|tsp|cups?|koppies?|eetlepels?|teelepels?|pak|pks?|cans?|blik|slices?|snye";
 const LEAD = new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s*(${UNIT})?\\s+(?:of\\s+)?(.+)$`, "i");
 const TAIL = new RegExp(`^(.+?)\\s+(?:x\\s*(\\d+)|(\\d+(?:[.,]\\d+)?)\\s*(${UNIT}))$`, "i");
 

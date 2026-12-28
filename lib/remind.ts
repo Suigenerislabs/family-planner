@@ -1,7 +1,7 @@
 // Works out what to say and when. No sending happens here, so all of it can be tested.
 import { monday, onDay, plus, todosOn } from "./days.ts";
 import { moment, today } from "./clock.ts";
-import type { Event, Session, Todo } from "./types.ts";
+import type { Event, Meal, Session, Todo } from "./types.ts";
 import { words, type Lang } from "./words.ts";
 
 export type Job = { kind: "todo"; id: string; day: string; due: number } | { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "week"; day: string; due: number } | { kind: "tick"; day: string; due: number };
@@ -34,13 +34,13 @@ export function eventText(e: { name: string; time: string | null; who: string; n
   const t = words[lang], away = Math.round((moment(j.day, e.time!) - now) / 60_000);
   return { title: e.name, body: [away > 1 && away < 120 ? t.inMins(away) : `${j.day === today(new Date(now)) ? "" : `${t.tomorrow}, `}${e.time}`, e.who, e.note].filter(Boolean).join(". ") };
 }
-export function morningText(d: { events: Event[]; todos: Todo[]; sessions: Session[] }, day: string, name: string, names: string[], lang: Lang): { title: string; body: string } | null {
+export function morningText(d: { events: Event[]; todos: Todo[]; sessions: Session[]; meals?: Meal[] }, day: string, name: string, names: string[], lang: Lang): { title: string; body: string } | null {
   const t = words[lang], mine = <T extends { who: string }>(l: T[]) => l.filter((x) => isFor(x.who, name, names));
   const on = mine(onDay(d.events, day)).filter((e) => e.rep !== "day").map((e) => (e.time ? `${e.time} ${e.name}` : e.name));
   const run = mine(d.sessions).filter((s) => s.day === day && !s.on).map((s) => t.kindsRun[s.kind] + (s.km ? ` ${String(s.km).replace(".", ",")} km` : ""));
   const due = mine(d.todos).filter((x) => !x.on && x.day && x.day <= day).map((x) => (x.time && x.day === day ? `${x.time} ${x.name}` : x.name));
-  const all = [...on, ...run, ...due];
-  return all.length ? { title: t.tabs.today, body: all.slice(0, 6).join("\n") + (all.length > 6 ? `\n+${all.length - 6}` : "") } : null;
+  const all = [...on, ...run, ...due], supper = mine(d.meals ?? []).filter((m) => m.day === day && m.slot === "dinner").map((m) => `${t.slots.dinner}: ${m.name}`);
+  return all.length + supper.length ? { title: t.tabs.today, body: [...all.slice(0, 6), ...(all.length > 6 ? [`+${all.length - 6}`] : []), ...supper].join("\n") } : null;
 }
 /** Sunday evening: how the week went, and what the next one holds. */
 export function weekText(d: { events: Event[]; todos: Todo[]; sessions: Session[] }, day: string, name: string, names: string[], lang: Lang): { title: string; body: string } | null {

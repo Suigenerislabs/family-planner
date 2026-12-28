@@ -16,6 +16,8 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - Habits: `lib/habits.ts` counts the days. Ticks older than 60 days travel as one short string per habit (`past`), so the phone never downloads a year of rows.
 - To-dos: they have a time, a reminder and a repeat. Ticking a repeating one moves it to its next day (`nextTime` in `lib/days.ts`) instead of closing it.
 - Calendar: day, week and month all read `entries` in `components/calendar.tsx`, which joins events, training and to-dos. On a wide screen the week becomes seven columns.
+- Meals: `lib/meals.ts` turns a week of meals into one list and fills empty evenings with what was eaten longest ago. Every planned meal has a recipe with its ingredients, one on each line.
+- Helpers: addresses in `HELPER_EMAILS` only see the shopping list, and may change only what they added. The server enforces it (`readList` and `helperMay` in `lib/store.ts`). Every other route asks for `me.ok`, which a helper never has. Keep it that way.
 - Picture: the family picture on Today is in the `pictures` table, behind the family list (`app/api/picture`). Never in the repo.
 - Offline: `public/sw.js` keeps the page and its code. The cache name also appears in `components/planner.tsx`.
 - Tables: add a new numbered file in `db/`. Never edit one that has been deployed. They run on each deploy.
@@ -24,9 +26,9 @@ Private app for one couple and their household, used mostly on iPhones from the 
 ## Rules
 - No sign-in bypass in this repo, not even for tests.
 - No secrets in the repo. Settings go in Vercel.
-- Look: old Cape fruit crate labels. Each tab is its own label with one strong field and a flat scene in `components/label.tsx`: green Today, blue Calendar, orange Shopping. Accent colours come from `data-tab` in `globals.css`. One typeface, Gabarito. No gradients, glass or generic dashboard cards.
+- Look: old Cape fruit crate labels. Each tab is its own label with one strong field and a flat scene in `components/label.tsx`: green Today, blue Calendar, crimson Meals, orange Shopping. Accent colours come from `data-tab` in `globals.css`. One typeface, Gabarito. No gradients, glass or generic dashboard cards.
 - Touch targets at least 44px. Check at 390px wide, light and dark.
 
 ## Next, in this order
-1. Meals that fill the shopping list.
-2. Optional: a private read-only feed so events also show in Apple Calendar.
+1. Important contacts: doctor, babysitter, emergency numbers.
+2. Other calendars, followed from a link, and a private read-only feed for Apple Calendar.

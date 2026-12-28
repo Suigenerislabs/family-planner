@@ -5,12 +5,13 @@ import { z } from "zod";
 import { today } from "./clock.ts";
 import { gap, nextTime, onDay, plus } from "./days.ts";
 import { guessCat, parseLines } from "./groceries.ts";
+import { SLOTS } from "./meals.ts";
 import { opsSchema, type Query, readAll } from "./store.ts";
 import { kept, streak } from "./habits.ts";
 import type { Data, Op, Past } from "./types.ts";
 
 export type Caller = { name: string } | { stop: string };
-export type Deps = { q: Query; save: (ops: Op[], by: string) => Promise<void>; caller: (ctx: unknown) => Promise<Caller>; people: () => string[] };
+export type Deps = { q: Query; save: (ops: Op[], by: string) => Promise<unknown>; caller: (ctx: unknown) => Promise<Caller>; people: () => string[] };
 type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
 const say = (v: unknown, isError = false): Result => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }], ...(isError ? { isError } : {}) });
 class Told extends Error {}   // a message meant for Claude to read
@@ -24,6 +25,8 @@ export const addShape = z.object({
   events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
   todos: z.array(z.object({ name, day: day.optional(), time: time.optional().describe("When to be reminded"), who: who.optional(), repeat: rep.optional(), remind: remind.optional().describe("Minutes before `time`. Default 0, null for none") })).max(30).optional(),
   habits: z.array(z.object({ name, who: who.optional().describe("Leave out for one kept together") })).max(10).optional().describe("A new habit to tick every day"),
+  recipes: z.array(z.object({ name, ingredients: z.array(z.string().trim().min(1).max(120)).max(60).describe("One each, amount first: \"500 g mince\""), note: z.string().max(4000).optional().describe("Method or link") })).max(20).optional().describe("Meals the family can cook. Add before planning them. An existing name is updated"),
+  meals: z.array(z.object({ name: name.describe("Same as a recipe's name where there is one"), day, slot: z.enum(["breakfast", "lunch", "dinner"]).optional(), who: who.optional() })).max(30).optional().describe("The meal plan. Default dinner"),
   training: z.array(z.object({ kind: run, day, time: time.optional(), km: km.optional(), mins: mins.optional(), who, note: note.optional() })).max(30).optional(),
 });
 export const changeShape = z.object({
@@ -65,6 +68,18 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
     if (twice(`h${w}${h.name}`) || (d.habits.some((x) => same(x.name, h.name) && same(x.who, w)) && had(h.name))) continue;
     ops.push({ t: "habit", id: id(), name: h.name, who: w, day: now });
   }
+  const books = [...d.recipes];
+  for (const r of a.recipes ?? []) {
+    if (twice(`r${r.name}`)) continue;
+    const old = d.recipes.find((x) => same(x.name, r.name)), one = { id: old?.id ?? id(), name: old?.name ?? r.name, lines: r.ingredients.join("\n").slice(0, 4000), note: r.note ?? old?.note ?? "" };
+    if (!old) books.push({ ...one, by: "" });
+    ops.push({ t: "recipe", ...one });
+  }
+  for (const m of a.meals ?? []) {
+    const slot = m.slot ?? "dinner", w = person(m.who, people);
+    if (twice(`m${m.name}${m.day}${slot}${w}`) || (d.meals.some((x) => x.day === m.day && x.slot === slot && same(x.name, m.name) && same(x.who, w)) && had(`${m.name} on ${m.day}`))) continue;
+    ops.push({ t: "meal", id: id(), name: m.name, day: m.day, slot, who: w, recipe: books.find((x) => same(x.name, m.name))?.id ?? null });
+  }
   for (const s of a.training ?? []) {
     const w = person(s.who, people);
     if (twice(`s${w}${s.day}${s.kind}`) || (d.sessions.some((y) => y.day === s.day && y.kind === s.kind && same(y.who, w)) && had(`${s.kind} on ${s.day}`))) continue;
@@ -73,7 +88,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   return { ops, there };
 }
 
-const FITS = { item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "time", "remind", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
+const FITS = { recipe: ["name", "note"], meal: ["name", "day", "who"], item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "time", "remind", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
 export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string[], now: string): Op[] {
   return a.changes.flatMap(({ id, remove, done, ...set }): Op | Op[] => {
     const h = d.habits.find((x) => x.id === id);
@@ -83,7 +98,7 @@ export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string
       if (day > now || gap(day, now) > 60) throw new Told("A habit can be ticked for today or the past 60 days. Nothing was changed.");
       return [...(set.name || set.who !== undefined ? [{ t: "habit", id, ...(set.name ? { name: set.name } : {}), ...(set.who !== undefined ? { who: person(set.who, people) } : {}) } as Op] : []), ...(done === undefined ? [] : !done ? on.map((m): Op => ({ t: "mark", id: m.id, gone: true })) : on.length ? [] : [{ t: "mark", id: randomUUID(), habit: id, day } as Op])];
     }
-    const t = d.items.some((x) => x.id === id) ? "item" : d.events.some((x) => x.id === id) ? "event" : d.todos.some((x) => x.id === id) ? "todo" : d.sessions.some((x) => x.id === id) ? "session" : h ? "habit" : null;
+    const t = d.items.some((x) => x.id === id) ? "item" : d.events.some((x) => x.id === id) ? "event" : d.todos.some((x) => x.id === id) ? "todo" : d.sessions.some((x) => x.id === id) ? "session" : h ? "habit" : d.meals.some((x) => x.id === id) ? "meal" : d.recipes.some((x) => x.id === id) ? "recipe" : null;
     if (!t) throw new Told(`Nothing has the id ${id}. Look again with see_planner. Nothing was changed.`);
     if (remove) return { t, id, gone: true } as Op;
     const asked = Object.entries({ ...set, done }).filter(([, v]) => v !== undefined), odd = t === "habit" ? undefined : asked.find(([k]) => !(FITS[t] as readonly string[]).includes(k));
@@ -110,7 +125,9 @@ export function seen(d: Data & { past: Past }, from: string, days: number, peopl
     calendar: range.map((day) => ({ day, events: onDay(d.events, day).map(({ skip, until, day: _, ...e }) => drop(e)), training: d.sessions.filter((s) => s.day === day).map(({ goal, day: _, ...s }) => drop({ ...s, felt: s.felt })) })).filter((x) => x.events.length || x.training.length),
     todos: d.todos.filter((x) => !x.on).map(drop), shopping: d.items.filter((i) => !i.done).map(({ done, cat, ...i }) => ({ ...drop(i), aisle: cat })), races: d.goals.map((g) => ({ ...drop(g), daysToGo: gap(now, g.day) })),
     habits: d.habits.map((h) => { const days = kept(h.id, d, d.past), s = streak(days, now); return { id: h.id, name: h.name, who: h.who || "together", doneToday: days.has(now), daysInRow: s.n, restDaysSaved: s.rest }; }),
-    savings: d.jars.map((j) => ({ name: j.name, savedRand: d.puts.filter((p) => p.jar === j.id).reduce((n, p) => n + p.amount, 0), goalRand: j.goal })),
+    meals: d.meals.filter((m) => m.day >= from && m.day < plus(from, days)).sort((a, b) => a.day.localeCompare(b.day) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)).map((m) => ({ id: m.id, day: m.day, slot: m.slot, name: m.name, ...(m.who ? { who: m.who } : {}), onShoppingList: m.shopped })),
+    recipes: d.recipes.map((r) => ({ id: r.id, name: r.name, ingredients: r.lines.split("\n").filter(Boolean).join(", ") })),
+    savings: d.jars.map((j) => ({ name: j.name, ...(j.due ? { by: j.due } : {}), savedRand: d.puts.filter((p) => p.jar === j.id).reduce((n, p) => n + p.amount, 0), goalRand: j.goal })),
   };
 }
 
@@ -128,12 +145,12 @@ export function tools(server: McpServer, { q, save, caller, people }: Deps) {
   const store = async (ops: Op[], by: string) => { const ok = opsSchema.safeParse({ ops }); if (!ok.success) throw new Told("Something in that does not fit the planner. Nothing was changed."); await save(ok.data.ops as Op[], by); };
 
   server.registerTool("see_planner", {
-    title: "See the family planner", description: "The family's calendar, training, to-dos, shopping list, habits and savings jars. Use it for any question about their days, and to find the id of something before changing it.",
+    title: "See the family planner", description: "The family's calendar, training, to-dos, shopping list, meals, recipes, habits and savings jars. Use it for any question about their days, and to find the id of something before changing it.",
     inputSchema: z.object({ from: day.optional().describe("First day, YYYY-MM-DD. Default today"), days: z.number().int().min(1).max(62).optional().describe("Default 14") }), annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ from, days }, ctx) => guard(ctx, async () => seen(await readAll(q), from ?? today(), days ?? 14, people(), today())));
 
   server.registerTool("add_to_planner", {
-    title: "Add to the family planner", description: "Adds shopping, calendar events, to-dos, habits or training sessions, any mix in one call. Both phones show them within seconds, timed events remind by themselves, and runs go to the watch. Use one entry per thing. Things already there are not added twice.",
+    title: "Add to the family planner", description: "Adds shopping, calendar events, to-dos, meals, recipes, habits or training sessions, any mix in one call. Both phones show them within seconds, timed events remind by themselves, and runs go to the watch. Use one entry per thing. Things already there are not added twice.",
     inputSchema: addShape, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (a, ctx) => guard(ctx, async (by) => {
     const { ops, there } = toAdd(a, await readAll(q), people());

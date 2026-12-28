@@ -11,6 +11,7 @@ A private planner for one family: today at a glance, a shared calendar with remi
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
    - `FAMILY_EMAILS`: the two email addresses that may use it, separated by a comma
    - `FAMILY_PEOPLE` (optional): first names to plan for, children included, separated by commas
+   - `HELPER_EMAILS` (optional): addresses that may only see the shopping list and add to it, such as a nanny's. The server enforces it: nothing else is ever sent to them.
 5. **Redeploy.** This makes the tables.
 6. **Phones.** Open the site in Safari, sign in, then Share, Add to Home Screen. Open it from there and choose Turn on reminders at the bottom of Today.
 
@@ -29,11 +30,15 @@ Then add one setting in Vercel and redeploy: `WATCH_KEYS`, as `Name=key,Name=key
 
 Easy, steady and long runs for the next ten days are sent. intervals.icu passes about a week of them to Garmin, and the watch picks them up when it syncs. Once a run is recorded, its session ticks itself off with the real distance. Strength sessions and the race stay in the app.
 
+## Meals
+
+Plan the week on the Meals tab. Each meal keeps its ingredients, so "Shop for 7 meals" puts everything on the shopping list, added up, after showing it first. "Fill the empty evenings" picks what was eaten longest ago.
+
 ## Habits and savings
 
 - A habit takes one tap a day, for one person or kept together. Seven kept days earn a spare day, two at most, and a missed day uses one by itself. The three dots beside a habit open the last seven days, for a forgotten tick.
 - Every habit, run and strength session fills a dot in the year.
-- A savings jar is filled in by hand. It has no link to a bank.
+- A savings jar asks what it is for, how much and by when, and says how much a month that takes. It is filled in by hand. It has no link to a bank.
 
 ## Your own picture
 

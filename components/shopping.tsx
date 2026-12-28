@@ -3,15 +3,16 @@ import type { Item } from "@/lib/types";
 import type { Ctx } from "./planner";
 import { More } from "./rows";
 
-export function Shopping({ t, items, send, edit, say }: Ctx) {
+export function Shopping({ t, items, send, edit, say, helper, me }: Ctx) {
   const open = items.filter((i) => !i.done), done = items.filter((i) => i.done);
   const aisles = CATS.map((c) => ({ c, rows: open.filter((i) => i.cat === c || (c === "other" && !CATS.includes(i.cat as never))) })).filter((a) => a.rows.length);
   const row = (i: Item) => (
     <li key={i.id} className={i.done ? "got" : ""}>
-      <button className="tick" role="checkbox" aria-checked={i.done} onClick={() => send([{ t: "item", id: i.id, done: !i.done }])}>
-        <span className="box" aria-hidden="true" /><span className="nm">{i.name}</span>{i.by === "auto" && !i.done && <small>{t.usual}</small>}{i.qty && <b>{i.qty}</b>}
-      </button>
-      <More label={`${t.edit}: ${i.name}`} onClick={() => edit({ t: "item", row: i })} />
+      {helper ? <span className="tick plainrow"><span className="nm">{i.name}</span>{i.qty && <b>{i.qty}</b>}</span>
+        : <button className="tick" role="checkbox" aria-checked={i.done} onClick={() => send([{ t: "item", id: i.id, done: !i.done }])}>
+          <span className="box" aria-hidden="true" /><span className="nm">{i.name}</span>{(i.by === "auto" || i.by.startsWith("+")) && !i.done && <small>{i.by === "auto" ? t.usual : i.by.slice(1)}</small>}{i.qty && <b>{i.qty}</b>}
+        </button>}
+      {(!helper || i.by === `+${me}`) && <More label={`${t.edit}: ${i.name}`} onClick={() => edit({ t: "item", row: i })} />}
     </li>
   );
   const clear = () => {

@@ -17,7 +17,7 @@ export function useFamily() {
   const show = useCallback(() => {
     const { state, queue } = mem.current;
     setState(state); setWaiting(queue.length);
-    setData(queue.reduce((d, o) => applyOp(d, o, state?.me.name ?? ""), (state ?? EMPTY) as Data));
+    setData(queue.reduce((d, o) => applyOp(d, o, state?.me.name ?? ""), { ...EMPTY, ...state } as Data));
     try { localStorage.setItem(KEY, JSON.stringify(mem.current)); } catch {}
   }, []);
 
@@ -39,7 +39,7 @@ export function useFamily() {
         if (res.status === 400) { m.queue.splice(0, ops.length); setProblem("refused"); show(); continue; }
         if (!res.ok) { setProblem("trouble"); return; }
         const got = await res.json().catch(() => null);
-        if (!got || !(got.same || Array.isArray(got.puts))) { setProblem("trouble"); return; }
+        if (!got || !(got.same || Array.isArray(got.meals))) { setProblem("trouble"); return; }
         setProblem(null); setStranger(null);
         if (got.same) return;
         // Someone else signed in on this phone: drop what the last person left behind.

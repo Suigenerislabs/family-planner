@@ -1,17 +1,21 @@
 import { db } from "@/lib/db";
 import { wake, watches } from "@/lib/jobs";
 import { save, then } from "@/lib/save";
-import { opsSchema, readAll, version, type Query } from "@/lib/store";
-import type { Op } from "@/lib/types";
+import { helperMay, opsSchema, readAll, readList, version, type Query } from "@/lib/store";
+import { EMPTY, type Op } from "@/lib/types";
 import { family as people, who, type Who } from "@/lib/who";
 
 const no = (status: number, body: object = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const all = async (q: Query, me: Who) => no(200, { ...(await readAll(q)), me: { id: me.id, name: me.name }, people: people() });
 
+/** A helper's answer has the same shape, with everything but the list left empty. */
+const list = async (q: Query, me: Who) => no(200, { ...EMPTY, ...(await readList(q)), picture: null, past: { from: "", of: {} }, onWatch: [], watch: [], me: { id: me.id, name: me.name }, people: [], helper: true });
+const by = (me: Who) => (me.helper ? `+${me.name}`.slice(0, 60) : me.name.replace(/^\++/, ""));   // the plus marks a helper, and nobody else can carry one
+
 async function family() {
   const me = await who();
   if (!me) return { stop: no(401) };
-  if (!me.ok) return { stop: no(403, { email: me.email }) };
+  if (!me.ok && !me.helper) return { stop: no(403, { email: me.email }) };
   return { me };
 }
 
@@ -19,8 +23,8 @@ export async function GET(req: Request) {
   const { me, stop } = await family();
   if (stop) return stop;
   const q: Query = (s, p) => db().query(s, p);
-  then(wake, watches);
-  return new URL(req.url).searchParams.get("v") === String(await version(q)) ? no(200, { same: true }) : all(q, me);
+  if (me.ok) then(wake, watches);
+  return new URL(req.url).searchParams.get("v") === String(await version(q)) ? no(200, { same: true }) : me.ok ? all(q, me) : list(q, me);
 }
 
 export async function POST(req: Request) {
@@ -30,6 +34,7 @@ export async function POST(req: Request) {
   if (stop) return stop;
   const body = opsSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return no(400);
-  await save(body.data.ops as Op[], me.name);
-  return all((s, p) => db().query(s, p), me);
+  const ops = body.data.ops as Op[], q: Query = (s, p) => db().query(s, p);
+  if (me.ok) { await save(ops, by(me)); return all(q, me); }
+  return (await save(ops, by(me), (c) => helperMay(c, ops, by(me)))) ? list(q, me) : no(400);
 }

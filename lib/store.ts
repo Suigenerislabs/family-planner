@@ -23,7 +23,9 @@ export const opsSchema = z.object({
     }),
     z.strictObject({ t: z.literal("habit"), id, name, gone, who: text(40).optional(), day: day.optional() }),
     z.strictObject({ t: z.literal("mark"), id, gone, habit: z.uuid().optional(), day: day.optional() }),
-    z.strictObject({ t: z.literal("jar"), id, name, gone, goal: z.number().int().min(1).max(1e8).optional() }),
+    z.strictObject({ t: z.literal("jar"), id, name, gone, goal: z.number().int().min(1).max(1e8).optional(), due: day.nullable().optional(), kind: z.enum(["trip", "home", "car", "child", "rainy", "other"]).optional() }),
+    z.strictObject({ t: z.literal("recipe"), id, name, gone, lines: text(4000).optional(), note: text(4000).optional() }),
+    z.strictObject({ t: z.literal("meal"), id, name, gone, day: day.optional(), slot: z.enum(["breakfast", "lunch", "dinner"]).optional(), recipe: z.uuid().nullable().optional(), who: text(40).optional(), shopped: z.boolean().optional() }),
     z.strictObject({ t: z.literal("put"), id, gone, jar: z.uuid().optional(), amount: z.number().int().min(-1e8).max(1e8).refine((n) => n !== 0).optional(), day: day.optional() }),
   ])).min(1).max(100),
 });
@@ -37,7 +39,9 @@ const TABLES = {
   session: { table: "sessions", cols: { goal: "goal", who: "who", day: "day", time: "at", kind: "kind", km: "km", mins: "mins", note: "note", on: "done_on", felt: "felt", said: "said" } },
   habit: { table: "habits", cols: { name: "name", who: "who", day: "day" } },
   mark: { table: "marks", cols: { habit: "habit", day: "day" } },
-  jar: { table: "jars", cols: { name: "name", goal: "goal" } },
+  jar: { table: "jars", cols: { name: "name", goal: "goal", due: "due", kind: "kind" } },
+  recipe: { table: "recipes", cols: { name: "name", lines: "lines", note: "note" } },
+  meal: { table: "meals", cols: { name: "name", day: "day", slot: "slot", recipe: "recipe", who: "who", shopped: "shopped" } },
   put: { table: "puts", cols: { jar: "jar", amount: "amount", day: "day" } },
 } as const;
 
@@ -58,8 +62,10 @@ export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "pictu
     from sessions where gone_at is null and day > current_date - 200 order by day, id limit 1500`);
   const { rows: habits } = await q("select id, name, who, to_char(day, 'YYYY-MM-DD') as day, added_by as by from habits where gone_at is null order by created_at, id limit 60");
   const { rows: marks } = await q("select id, habit, to_char(day, 'YYYY-MM-DD') as day, added_by as by from marks where gone_at is null and day >= current_date - 60 order by day, id limit 4000");
-  const { rows: jars } = await q("select id, name, goal, added_by as by from jars where gone_at is null order by created_at, id limit 20");
+  const { rows: jars } = await q("select id, name, goal, to_char(due, 'YYYY-MM-DD') as due, kind, added_by as by from jars where gone_at is null order by created_at, id limit 20");
   const { rows: puts } = await q("select p.id, p.jar, p.amount, to_char(p.day, 'YYYY-MM-DD') as day, p.added_by as by from puts p where p.gone_at is null order by p.day, p.created_at, p.id limit 5000");
+  const { rows: recipes } = await q("select id, name, lines, note, added_by as by from recipes where gone_at is null order by created_at, id limit 400");
+  const { rows: meals } = await q("select id, name, to_char(day, 'YYYY-MM-DD') as day, slot, recipe, who, shopped, added_by as by from meals where gone_at is null and day > current_date - 60 order by day, created_at, id limit 1000");
   // Older days travel as one short string each, so a year of ticks stays small.
   const [{ from }] = (await q("select to_char(current_date - 370, 'YYYY-MM-DD') as from")).rows;
   const { rows: old } = await q(`select 'h:' || habit as key, array_agg(distinct to_char(day, 'YYYY-MM-DD')) as days from marks where gone_at is null and day < current_date - 60 and day >= current_date - 370 group by habit
@@ -68,7 +74,7 @@ export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "pictu
   const picture = (await q("select (extract(epoch from at) * 1000)::bigint::text as at from pictures where name = 'family'")).rows[0]?.at ?? null;
   const { rows: sent } = await q("select session from watch_sent");
   const { rows: watch } = await q("select who, error from watch_state order by who");
-  return { v, items, events, todos, goals, sessions, habits, marks, jars, puts, picture, past, often, onWatch: sent.map((r) => r.session), watch };
+  return { v, items, events, todos, goals, sessions, habits, marks, jars, puts, recipes, meals, picture, past, often, onWatch: sent.map((r) => r.session), watch };
 }
 
 /** Call inside a transaction. Sending the same changes twice gives the same result. */
@@ -86,4 +92,18 @@ export async function applyOps(q: Query, ops: Op[], by: string) {
     if (op.gone !== undefined) sets.push(op.gone ? "gone_at = coalesce(gone_at, now())" : "gone_at = null");
     if (sets.length) await q(`update ${table} set ${sets.join(", ")} where id = $1`, [op.id, ...set.map((s) => s[1])]);
   }
+}
+
+/** All a helper gets: the shopping list, and what is often bought. Nothing else is even read. */
+export async function readList(q: Query): Promise<Pick<State, "v" | "items" | "often">> {
+  const v = await version(q);
+  const { rows: items } = await q("select id, name, qty, cat, added_by as by, done_at is not null as done from items where gone_at is null and done_at is null order by created_at, id limit 500");
+  const { rows: often } = await q("select (array_agg(name order by created_at desc))[1] as name, (array_agg(cat order by created_at desc))[1] as cat from items group by lower(name) order by count(*) desc, max(created_at) desc limit 60");
+  return { v, items, often };
+}
+/** A helper may add things, and change or take off what they added themselves. Call inside the same transaction as applyOps. */
+export async function helperMay(q: Query, ops: Op[], by: string): Promise<boolean> {
+  if (ops.some((o) => o.t !== "item" || o.done)) return false;
+  const { rows } = await q("select added_by from items where id = any($1::uuid[]) for update", [ops.map((o) => o.id)]);
+  return rows.every((r) => r.added_by === by);
 }

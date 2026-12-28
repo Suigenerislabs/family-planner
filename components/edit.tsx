@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CATS } from "@/lib/groceries";
 import type { Kind } from "@/lib/plan";
 import { plus } from "@/lib/days";
-import type { Event, Habit, Item, Jar, Op, Rep, Session, Todo } from "@/lib/types";
+import type { Event, Habit, Item, Op, Rep, Session, Todo } from "@/lib/types";
 import { flip } from "./habits";
 import { say as word, type Ctx } from "./planner";
 
-export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string; fresh?: boolean } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean } | { t: "habit"; row: Habit; fresh?: boolean } | { t: "jar"; row: Jar; fresh?: boolean };
+export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string; fresh?: boolean } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean } | { t: "habit"; row: Habit; fresh?: boolean };
 const REMIND = [null, 0, 10, 30, 60, 120, 1440];
 const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
@@ -24,7 +24,6 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
     }
     if (!name) return;
     if (what.t === "habit") send([{ t: "habit", id, name, who: people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
-    else if (what.t === "jar") { const goal = Math.round(parseFloat(g("goal").replace(/\s/g, "").replace(",", ".")) || 0); if (goal < 1 || goal > 1e8) return; send([{ t: "jar", id, name, goal }]); }
     else if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
     else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, who: people.length ? g("who") : what.row.who }]); }
     else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
@@ -60,7 +59,6 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
           {who(what.row.who)}
         </>}
         {what.t === "habit" && <>{who(what.row.who, t.together)}{!what.fresh && <fieldset><legend>{t.last7}</legend><div className="wd">{Array.from({ length: 7 }, (_, i) => plus(c.today, i - 6)).map((d) => <button type="button" key={d} aria-label={word(d, c.lang, { weekday: "long", day: "numeric", month: "long" })} aria-pressed={c.marks.some((m) => m.habit === row.id && m.day === d)} onClick={() => send(flip(c, row.id, d))}>{word(d, c.lang, { weekday: "short" }).slice(0, 2)}</button>)}</div></fieldset>}</>}
-        {what.t === "jar" && <label>{t.jarGoal}<input name="goal" inputMode="numeric" defaultValue={what.row.goal || ""} maxLength={12} required /></label>}
         {e && <>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={e.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={e.time ?? ""} /></label></div>
           <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label>{repeat(e.rep)}</div>

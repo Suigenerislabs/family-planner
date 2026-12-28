@@ -40,7 +40,22 @@ const Crate = () => (
     <g fill="#8a4a1c">{[146, 172, 194].map((y) => <circle key={y} cx="213" cy={y} r="2.4" />)}</g>
   </>
 );
+/** A three-legged pot on the coals. */
+const Pot = () => (
+  <>
+    <path d={rays(306, 118)} fill="#b32d3b" />
+    <path d="M40,200L130,140L176,156L226,110L262,136L330,120L400,150V200Z" fill="#5d0f1c" />
+    <g fill="none" stroke="#f6d9b8" strokeWidth="6" strokeLinecap="round"><path d="M270,62q-12,-14 0,-26t0,-26M304,54q-12,-14 0,-26t0,-24M338,62q-12,-14 0,-26t0,-26" /></g>
+    <path d="M252,104a52,34 0 0 1 104,0" fill="none" stroke="#17191c" strokeWidth="6" />
+    <path d="M344,96L384,40" stroke="#c98a45" strokeWidth="8" strokeLinecap="round" /><ellipse cx="387" cy="35" rx="9" ry="13" transform="rotate(36 387 35)" fill="#c98a45" />
+    <path d="M238,184L250,150H268L254,184ZM370,184L358,150H340L354,184ZM297,190V160H311V190Z" fill="#17191c" />
+    <path d="M236,104H372C376,146 350,176 304,176C258,176 232,146 236,104Z" fill="#24272c" /><path d="M250,112C250,142 264,160 284,168C258,166 238,140 240,112Z" fill="#4a4f57" /><rect x="228" y="92" width="152" height="16" rx="8" fill="#33373d" />
+    <path d="M-2000,202L40,196Q230,182 400,188V202Z" fill="#7d1522" />
+    <g fill="#f58220"><path d="M262,196q-10,-16 6,-28q0,12 10,14q8,6 0,14ZM330,196q-8,-14 8,-26q-2,12 8,14q8,6 0,12Z" /></g><g fill="#ffc94d"><path d="M290,198q-8,-14 8,-22q-2,10 8,12q6,4 0,10ZM318,198q-4,-8 6,-14q0,6 6,8q2,4 0,6Z" /></g>
+  </>
+);
+
 export function Label({ tab, hour }: { tab: Tab; hour: number }) {
-  const scene: Record<Tab, ReactNode> = { today: <Day hour={hour} />, cal: <Farm />, shop: <Crate /> };
+  const scene: Record<Tab, ReactNode> = { today: <Day hour={hour} />, cal: <Farm />, meals: <Pot />, shop: <Crate /> };
   return <svg className="pic" viewBox="0 0 400 200" aria-hidden="true">{scene[tab]}</svg>;
 }
