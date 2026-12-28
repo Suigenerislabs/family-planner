@@ -11,7 +11,8 @@ import { dueBetween, eventText, isFor, morningText, stillDue, todoDue, weekText 
 import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { guessKind, jarState } from "../lib/jars.ts";
-import { addUp, fill, ingredients, slotOf, toBuy } from "../lib/meals.ts";
+import { addUp, after, fill, handOver, ingredients, putOn, slotOf, takeAway, takeOff, toBuy } from "../lib/meals.ts";
+import { fromPage, fromText } from "../lib/recipe.ts";
 import { STARTERS } from "../lib/starters.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
 import { nextTime, plus, todosOn } from "../lib/days.ts";
@@ -33,7 +34,7 @@ const OPS: Op[] = [
   { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true }, { t: "todo", id: id(21), name: "Bins", day: D, time: "07:00", rep: "week", remind: 0, who: "A" }, { t: "todo", id: id(21), remind: 10 },
   { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
   { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
-  { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "jar", id: id(18), due: "2027-08-01", kind: "trip" }, { t: "recipe", id: id(22), name: "Tacos", lines: "500 g mince\n2 tomatoes" }, { t: "meal", id: id(23), name: "Tacos", day: D, recipe: id(22) }, { t: "meal", id: id(23), shopped: true }, { t: "meal", id: id(24), name: "No day" }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
+  { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "jar", id: id(18), due: "2027-08-01", kind: "trip" }, { t: "recipe", id: id(22), name: "Tacos", lines: "500 g mince\n2 tomatoes" }, { t: "meal", id: id(23), name: "Tacos", day: D, recipe: id(22) }, { t: "meal", id: id(23), shopped: true, list: [{ item: id(1), qty: "500 g", made: true }] }, { t: "recipe", id: id(22), list: [{ item: id(2), qty: "", made: false }] }, { t: "recipe", id: id(22), list: [] }, { t: "meal", id: id(24), name: "No day" }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
 ];
 test("the phone predicts the server, and sending twice changes nothing", async () => {
   assert.equal(opsSchema.safeParse({ ops: OPS }).success, true);
@@ -221,13 +222,42 @@ test("a to-do reminds once at its time, and a repeating one moves on", async () 
 
 test("a week of meals becomes one list", () => {
   assert.deepEqual([addUp(["500 g", "1 kg"]), addUp(["2", "3"]), addUp(["", "1"]), addUp(["250 ml", "1,5 l"]), addUp(["2", "500 g"]), addUp(["a few", "a few"])], ["1,5 kg", "5", "1", "1,75 l", "2 + 500 g", "a few"]);
-  assert.deepEqual(ingredients("500 g mince\n\n1 onion, chopped\nCheese"), [{ name: "Mince", qty: "500 g" }, { name: "Onion chopped", qty: "1" }, { name: "Cheese", qty: "" }]);
-  const R = (n: number, name: string, lines: string) => ({ id: id(n), name, lines, note: "", by: "" }), M = (n: number, r: number | null, day: string, name = "x") => ({ id: id(n), name, day, slot: "dinner" as const, recipe: r ? id(r) : null, who: "", shopped: false, by: "" });
+  assert.deepEqual(ingredients("500 g mince\n\n1 onion, chopped\nCheese"), [{ name: "Mince", qty: "500 g" }, { name: "Onion", qty: "1" }, { name: "Cheese", qty: "" }]);
+  const R = (n: number, name: string, lines: string) => ({ id: id(n), name, lines, note: "", list: [], by: "" }), M = (n: number, r: number | null, day: string, name = "x") => ({ id: id(n), name, day, slot: "dinner" as const, recipe: r ? id(r) : null, who: "", shopped: false, list: [], by: "" });
   const rs = [R(1, "Tacos", "500 g mince\n2 tomatoes\nSalt"), R(2, "Pie", "500 g mince\nMilk"), R(3, "Soup", "")], items = [{ id: "m", name: "Milk", qty: "", cat: "dairy", by: "", done: false }];
   assert.deepEqual(toBuy([M(9, 1, "2027-01-04"), M(10, null, "2027-01-05", "pie")], rs, items).map((n) => [n.name, n.qty, n.have]), [["Mince", "1 kg", false], ["Tomatoes", "2", false], ["Salt", "", true], ["Milk", "", true]]);
   const days = ["2027-01-04", "2027-01-05", "2027-01-06"], got = fill(days, [M(9, 1, "2027-01-04"), M(8, 2, "2026-12-30")], rs); assert.deepEqual(got.map((g) => [g.day, g.recipe.name]), [["2027-01-05", "Soup"], ["2027-01-06", "Pie"]]); assert.deepEqual(fill(days, [], []), []);
   assert.deepEqual([slotOf("lunch: tuna wraps"), slotOf("Tacos"), slotOf("aandete vis")].map((x) => [x.slot, x.name]), [["lunch", "Tuna wraps"], ["dinner", "Tacos"], ["dinner", "Vis"]]);
   for (const l of ["en", "af"] as const) { assert.equal(STARTERS[l].length, 10); for (const [n, lines] of STARTERS[l]) for (const i of ingredients(lines)) assert.notEqual(guessCat(i.name), "other", `${l} ${n}: ${i.name}`); }
+});
+test("ingredients go on the list and come off again", async () => {
+  const start: Op[] = [{ t: "item", id: id(1), name: "Milk", qty: "2", cat: "dairy" }, { t: "item", id: id(2), name: "Cheese", cat: "dairy" }, { t: "recipe", id: id(3), name: "Tacos", lines: "500 g mince\n1 onion\nCheese\nSalt" }, { t: "recipe", id: id(4), name: "Pie", lines: "1 kg mince\n1 litre milk\n2 onions" }, { t: "meal", id: id(5), name: "Tacos", day: D, recipe: id(3) }, { t: "meal", id: id(6), name: "Pie", day: D, recipe: id(4) }];
+  const q = await fresh(); await applyOps(q, start, "A"); const d0 = await readAll(q), row = (d: Data, m: number, r: number) => ({ t: "meal" as const, id: id(m), name: "", lines: d.recipes.find((x) => x.id === id(r))!.lines });
+  const see = (d: Data) => Object.fromEntries(d.items.filter((i) => !i.done).map((i) => [i.name, i.qty])), go = async (ops: Op[]) => { assert.equal(ops.length ? opsSchema.safeParse({ ops }).success : true, true); await applyOps(q, ops, "A"); return readAll(q); };
+  const a = putOn([row(d0, 5, 3)], d0), d1 = await go(a.ops); assert.deepEqual([see(d1), a.count, d1.meals.find((m) => m.id === id(5))!.shopped], [{ Milk: "2", Cheese: "", Mince: "500 g", Onion: "1" }, 2, true]);
+  assert.deepEqual(see(after(d0, a.ops)), see(d1)); assert.deepEqual(see(after(d1, a.undo)), see(d0));
+  const b = putOn([row(d1, 6, 4)], d1, [], new Set(["Mince", "Milk", "Onions"])), d2 = await go(b.ops); assert.deepEqual(see(d2), { Milk: "2 + 1 l", Cheese: "", Mince: "1,5 kg", Onion: "1", Onions: "2" });
+  const c = takeOff([{ t: "meal", id: id(5) }], d2), d3 = after(d2, c.ops); assert.deepEqual([see(d3), c.count], [{ Milk: "2 + 1 l", Cheese: "", Mince: "1 kg", Onions: "2" }, 2]); assert.deepEqual(see(after(d3, c.undo)), see(d2));   // the pie still needs its mince
+  const e = await go(takeOff([{ t: "meal", id: id(5) }, { t: "meal", id: id(6) }], d2).ops); assert.deepEqual([see(e), e.meals.map((m) => [m.shopped, m.list])], [{ Milk: "2", Cheese: "" }, [[false, []], [false, []]]]);   // what was there before is as it was
+  const f = after(e, putOn([row(e, 5, 3)], e).ops), mince = f.items.find((i) => i.name === "Mince")!, g = after(f, [{ t: "item", id: mince.id, done: true }]), h = after(g, takeOff([{ t: "meal", id: id(5) }], g).ops); assert.deepEqual([h.items.find((i) => i.id === mince.id)?.done, see(h)], [true, { Milk: "2", Cheese: "" }]);   // bought is bought
+  const r = after(e, putOn([{ t: "recipe", id: id(3), name: "", lines: "500 g mince" }], e).ops), m = after(r, handOver(r.recipes[0], id(5), r.items)); assert.deepEqual([m.recipes[0].list, m.meals[0].list.length, m.meals[0].shopped], [[], 1, true]);
+  await applyOps(q, putOn([row(e, 5, 3)], e).ops, "A"); const w = await readAll(q); assert.deepEqual(see(after(w, toChange({ changes: [{ id: id(5), remove: true }] }, w, [], D))), { Milk: "2", Cheese: "" });   // through Claude too
+  assert.deepEqual([takeAway("1,5 kg", "500 g"), takeAway("3", "3"), takeAway("2 + 500 g", "500 g"), takeAway("2", "1 kg"), takeAway("", "1")], ["1 kg", "", "2", "2", ""]);
+});
+test("a recipe line becomes something to buy", () => {
+  const buys = (l: string) => ingredients(l).map((i) => [i.name, i.qty])[0];
+  for (const [line, name, qty] of [["1 ½ cups (200 g) onion, finely chopped", "Onion", "1,5 cups"], ["1/2 cup butter, melted", "Butter", "0,5 cup"], ["1 1/2 tablespoons sugar", "Sugar", "1,5 tbsp"], ["2-3 carrots, peeled and sliced", "Carrots", "3"], ["• 500 grams beef mince", "Beef mince", "500 g"], ["3 cloves garlic, crushed", "Garlic", "3 cloves"], ["a pinch of salt", "Salt", ""], ["400g tin chopped tomatoes", "Tin chopped tomatoes", "400 g"], ["2 uie, fyn gekap", "Uie", "2"], ["Salt and pepper to taste", "Salt and pepper", ""], ["250 ml room", "Room", "250 ml"], ["1 tin chopped tomatoes", "Chopped tomatoes", "1 tin"]]) assert.deepEqual(buys(line), [name, qty], line);
+  assert.deepEqual(ingredients("For the sauce:\n1 egg").length, 1);
+});
+test("a recipe can be read from a page or from copied text", () => {
+  const ld = (o: unknown) => `<html><head><meta property="og:title" content="Best &amp; quick"/><script type="application/ld+json">${JSON.stringify(o)}</script></head></html>`;
+  const one = fromPage(ld({ "@graph": [{ "@type": "WebPage" }, { "@type": ["Recipe", "NewsArticle"], name: "Mac &amp; cheese", recipeYield: ["4", "4 servings"], recipeIngredient: ["250 g macaroni", "2 cups  milk"], recipeInstructions: [{ "@type": "HowToSection", name: "Sauce", itemListElement: [{ "@type": "HowToStep", text: "<p>Melt.</p>" }] }, { "@type": "HowToStep", text: "Bake." }] }] }), "https://x.co/a");
+  assert.deepEqual(one, { name: "Mac & cheese", lines: "250 g macaroni\n2 cups milk", note: "https://x.co/a\n4 servings\nSauce:\nMelt.\nBake." });
+  assert.deepEqual(fromPage(`<title>Pap</title><li itemprop="recipeIngredient">1 cup <b>meal</b></li>`, "u"), { name: "Pap", lines: "1 cup meal", note: "u" }); assert.equal(fromPage(ld("nothing"), "u").lines, "");
+  const cap = fromText("Creamy chicken 🍗🔥\n\nSo good!\nIngredients:\n- 500 g chicken\n- 1 cup cream\nMethod\n1. Fry.\n2. Stir.\n#dinner #easy\nhttps://www.instagram.com/p/x/");
+  assert.deepEqual(cap, { name: "Creamy chicken", lines: "500 g chicken\n1 cup cream", note: "https://www.instagram.com/p/x/\nSo good!\n1. Fry.\n2. Stir." });
+  assert.deepEqual(fromText("Pannekoek\n2 eiers\n1 koppie meel\nMeng alles en bak."), { name: "Pannekoek", lines: "2 eiers\n1 koppie meel", note: "Meng alles en bak." });
+  assert.equal(fromText("https://x.co/a").lines, "");
 });
 test("a jar says how much a month is needed", () => {
   const jar = { id: "j", name: "America", goal: 40000, due: "2027-08-01", kind: "trip" as const, by: "" }, P = (amount: number, day: string) => ({ id: day + amount, jar: "j", amount, day, by: "" });

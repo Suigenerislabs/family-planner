@@ -5,7 +5,7 @@ import { z } from "zod";
 import { today } from "./clock.ts";
 import { gap, nextTime, onDay, plus } from "./days.ts";
 import { guessCat, parseLines } from "./groceries.ts";
-import { SLOTS } from "./meals.ts";
+import { SLOTS, takeOff } from "./meals.ts";
 import { opsSchema, type Query, readAll } from "./store.ts";
 import { kept, streak } from "./habits.ts";
 import type { Data, Op, Past } from "./types.ts";
@@ -72,7 +72,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   for (const r of a.recipes ?? []) {
     if (twice(`r${r.name}`)) continue;
     const old = d.recipes.find((x) => same(x.name, r.name)), one = { id: old?.id ?? id(), name: old?.name ?? r.name, lines: r.ingredients.join("\n").slice(0, 4000), note: r.note ?? old?.note ?? "" };
-    if (!old) books.push({ ...one, by: "" });
+    if (!old) books.push({ ...one, list: [], by: "" });
     ops.push({ t: "recipe", ...one });
   }
   for (const m of a.meals ?? []) {
@@ -100,7 +100,7 @@ export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string
     }
     const t = d.items.some((x) => x.id === id) ? "item" : d.events.some((x) => x.id === id) ? "event" : d.todos.some((x) => x.id === id) ? "todo" : d.sessions.some((x) => x.id === id) ? "session" : h ? "habit" : d.meals.some((x) => x.id === id) ? "meal" : d.recipes.some((x) => x.id === id) ? "recipe" : null;
     if (!t) throw new Told(`Nothing has the id ${id}. Look again with see_planner. Nothing was changed.`);
-    if (remove) return { t, id, gone: true } as Op;
+    if (remove) return [...(t === "meal" || t === "recipe" ? takeOff([{ t, id }], d).ops : []), { t, id, gone: true } as Op];   // its ingredients leave the shopping list too
     const asked = Object.entries({ ...set, done }).filter(([, v]) => v !== undefined), odd = t === "habit" ? undefined : asked.find(([k]) => !(FITS[t] as readonly string[]).includes(k));
     if (t === "habit") throw new Told("Say what to change. Nothing was changed.");
     if (odd) throw new Told(`${odd[0]} does not apply to this ${t}. Nothing was changed.`);

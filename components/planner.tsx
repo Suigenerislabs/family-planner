@@ -3,7 +3,7 @@ import { SignOutButton, UserButton } from "@clerk/nextjs";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { date, iso, monday, plus } from "@/lib/days";
 import { guessCat, parseLines } from "@/lib/groceries";
-import { recipeOf, slotOf } from "@/lib/meals";
+import { handOver, recipeOf, slotOf } from "@/lib/meals";
 import { quick, type Kind } from "@/lib/quick";
 import type { Data, Op, Past } from "@/lib/types";
 import { useFamily } from "@/lib/use-family";
@@ -77,7 +77,7 @@ export function Planner() {
   const mealDay = guess?.dated ? guess.day! : Array.from({ length: 14 }, (_, i) => plus(monday(evening) > today ? monday(evening) : today, i)).find((d) => !data.meals.some((m) => m.day === d && m.slot === (supper?.slot ?? "dinner"))) ?? today;
   function cook(name: string) {
     const known = recipeOf({ recipe: null, name }, data.recipes), id = crypto.randomUUID(), rid = known?.id ?? crypto.randomUUID();
-    send([...(known ? [] : [{ t: "recipe" as const, id: rid, name }]), { t: "meal", id, name: known?.name ?? name, day: mealDay, slot: supper?.slot ?? "dinner", who: guess?.who ?? "", recipe: rid }]);
+    send([...(known ? [] : [{ t: "recipe" as const, id: rid, name }]), { t: "meal", id, name: known?.name ?? name, day: mealDay, slot: supper?.slot ?? "dinner", who: guess?.who ?? "", recipe: rid }, ...handOver(known, id, items)]);
     tell(t.mealOn(known?.name ?? name, say(mealDay, lang, { weekday: "long" })), () => send([{ t: "meal", id, gone: true }]));
   }
   function submit(e: FormEvent) {

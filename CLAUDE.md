@@ -17,6 +17,8 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - To-dos: they have a time, a reminder and a repeat. Ticking a repeating one moves it to its next day (`nextTime` in `lib/days.ts`) instead of closing it.
 - Calendar: day, week and month all read `entries` in `components/calendar.tsx`, which joins events, training and to-dos. On a wide screen the week becomes seven columns.
 - Meals: `lib/meals.ts` turns a week of meals into one list and fills empty evenings with what was eaten longest ago. Every planned meal has a recipe with its ingredients, one on each line.
+- Recipes: a link or copied text fills one in (`lib/recipe.ts`, no AI). `lib/page.ts` fetches the page and refuses private addresses. Instagram and the like do not share theirs, so the text is pasted.
+- Ingredients both ways: `list` on a meal or recipe holds what it put on the shopping list. `putOn` and `takeOff` in `lib/meals.ts` use it, so taking off never removes what another meal needs, what was there before, or what is bought.
 - Helpers: addresses in `HELPER_EMAILS` only see the shopping list, and may change only what they added. The server enforces it (`readList` and `helperMay` in `lib/store.ts`). Every other route asks for `me.ok`, which a helper never has. Keep it that way.
 - Picture: the family picture on Today is in the `pictures` table, behind the family list (`app/api/picture`). Never in the repo.
 - Offline: `public/sw.js` keeps the page and its code. The cache name also appears in `components/planner.tsx`.

@@ -23,7 +23,7 @@ export function guessCat(name: string, before: { name: string; cat: string }[] =
   return hits.find((c) => STRONG.includes(c)) ?? hits[hits.length - 1] ?? "other";
 }
 
-const UNIT = "x|kg|g|l|ml|pk|packs?|pakkies?|pakke|bags?|sakkies?|sakke|boxes|box|bokse|boks|tins?|blikkies?|blikke|bottles?|bottels?|dozen|dosyn|tbsp|tsp|cups?|koppies?|eetlepels?|teelepels?|pak|pks?|cans?|blik|slices?|snye";
+const UNIT = "x|kg|g|l|ml|pk|packs?|pakkies?|pakke|bags?|sakkies?|sakke|boxes|box|bokse|boks|tins?|blikkies?|blikke|bottles?|bottels?|dozen|dosyn|tbsp|tsp|cups?|koppies?|eetlepels?|teelepels?|pak|pks?|cans?|blik|slices?|snye|cloves?|huisies?|oz|lbs?";
 const LEAD = new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s*(${UNIT})?\\s+(?:of\\s+)?(.+)$`, "i");
 const TAIL = new RegExp(`^(.+?)\\s+(?:x\\s*(\\d+)|(\\d+(?:[.,]\\d+)?)\\s*(${UNIT}))$`, "i");
 

@@ -10,9 +10,11 @@ export type Habit = { id: string; name: string; who: string; day: string; by: st
 export type Mark = { id: string; habit: string; day: string; by: string };
 export type JarKind = "trip" | "home" | "car" | "child" | "rainy" | "other";
 export type Jar = { id: string; name: string; goal: number; due: string | null; kind: JarKind; by: string };
-export type Recipe = { id: string; name: string; lines: string; note: string; by: string };
+/** One thing a meal put on the shopping list. `made`: it was not on the list before, so taking it off removes it. */
+export type Listed = { item: string; qty: string; made: boolean };
+export type Recipe = { id: string; name: string; lines: string; note: string; list: Listed[]; by: string };
 export type Slot = "breakfast" | "lunch" | "dinner";
-export type Meal = { id: string; name: string; day: string; slot: Slot; recipe: string | null; who: string; shopped: boolean; by: string };
+export type Meal = { id: string; name: string; day: string; slot: Slot; recipe: string | null; who: string; shopped: boolean; list: Listed[]; by: string };
 export type Put = { id: string; jar: string; amount: number; day: string; by: string };
 export type Past = { from: string; of: Record<string, string> };
 export type Often = { name: string; cat: string };
@@ -31,7 +33,7 @@ const BLANK = {
   todo: { day: null, time: null, who: "", rep: "", remind: null, on: null },
   goal: { who: "", km: 0 },
   session: { goal: null, who: "", time: null, km: 0, mins: 0, note: "", on: null, felt: null, said: "", ran: null },
-  habit: { who: "" }, mark: {}, jar: { due: null, kind: "other" }, put: {}, recipe: { lines: "", note: "" }, meal: { slot: "dinner", recipe: null, who: "", shopped: false },
+  habit: { who: "" }, mark: {}, jar: { due: null, kind: "other" }, put: {}, recipe: { lines: "", note: "", list: [] }, meal: { slot: "dinner", recipe: null, who: "", shopped: false, list: [] },
 };
 const WHERE = { item: "items", event: "events", todo: "todos", goal: "goals", session: "sessions", habit: "habits", mark: "marks", jar: "jars", put: "puts", recipe: "recipes", meal: "meals" } as const;
 export const EMPTY: Data = { items: [], events: [], todos: [], goals: [], sessions: [], habits: [], marks: [], jars: [], puts: [], recipes: [], meals: [] };
