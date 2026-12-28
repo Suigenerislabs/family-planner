@@ -4,8 +4,8 @@ import { moment, today } from "./clock.ts";
 import type { Event, Meal, Session, Todo } from "./types.ts";
 import { words, type Lang } from "./words.ts";
 
-export type Job = { kind: "todo"; id: string; day: string; due: number } | { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "week"; day: string; due: number } | { kind: "tick"; day: string; due: number };
-export const jobKey = (j: Job) => (j.kind === "event" || j.kind === "todo" ? `${j.kind[0]}-${j.id}-${j.day}-${j.due}` : `${j.kind}-${j.day}`);
+export type Job = { kind: "todo"; id: string; day: string; due: number } | { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "week"; day: string; due: number } | { kind: "tick"; day: string; due: number } | { kind: "news"; id: string; by: string; day: string; due: number };
+export const jobKey = (j: Job) => (j.kind === "event" || j.kind === "todo" || j.kind === "news" ? `${j.kind[0]}-${j.id}-${j.day}-${j.due}` : `${j.kind}-${j.day}`);
 const DAY = 864e5, MORNING = "06:30";
 
 /** Every reminder due between two moments. */

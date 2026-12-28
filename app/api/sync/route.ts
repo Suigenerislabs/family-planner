@@ -35,6 +35,6 @@ export async function POST(req: Request) {
   const body = opsSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return no(400);
   const ops = body.data.ops as Op[], q: Query = (s, p) => db().query(s, p);
-  if (me.ok) { await save(ops, by(me)); return all(q, me); }
-  return (await save(ops, by(me), (c) => helperMay(c, ops, by(me)))) ? list(q, me) : no(400);
+  if (me.ok) { await save(ops, by(me), undefined, me.id); return all(q, me); }
+  return (await save(ops, by(me), (c) => helperMay(c, ops, by(me)), me.id)) ? list(q, me) : no(400);
 }

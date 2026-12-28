@@ -12,6 +12,7 @@ import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { guessKind, jarState } from "../lib/jars.ts";
 import { addUp, after, fill, handOver, ingredients, putOn, slotOf, takeAway, takeOff, toBuy } from "../lib/meals.ts";
+import { newsText, putBack, takeNews, watchFor } from "../lib/news.ts";
 import { fromPage, fromText } from "../lib/recipe.ts";
 import { STARTERS } from "../lib/starters.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
@@ -258,6 +259,22 @@ test("a recipe can be read from a page or from copied text", () => {
   assert.deepEqual(cap, { name: "Creamy chicken", lines: "500 g chicken\n1 cup cream", note: "https://www.instagram.com/p/x/\nSo good!\n1. Fry.\n2. Stir." });
   assert.deepEqual(fromText("Pannekoek\n2 eiers\n1 koppie meel\nMeng alles en bak."), { name: "Pannekoek", lines: "2 eiers\n1 koppie meel", note: "Meng alles en bak." });
   assert.equal(fromText("https://x.co/a").lines, "");
+});
+test("the others hear what was added, once, and in one message", async () => {
+  const q = await fresh(), add = async (ops: Op[], by = "Ann", user = "u1") => { const n = await watchFor(q, ops, by, user); await applyOps(q, ops, by); return n(); }, quiet = (s = "1 minute") => q(`update news set at = at - interval '${s}'`);
+  assert.equal(await add([{ t: "item", id: id(1), name: "Milk", qty: "2" }, { t: "item", id: id(2), name: "Bread" }, { t: "event", id: id(3), name: "Dentist", day: "2027-01-05", time: "16:00" }, { t: "todo", id: id(4), name: "Bins", day: "2027-01-06" }, { t: "todo", id: id(5), name: "No day" }]), true);
+  assert.equal(await takeNews(q, "Ann"), null);   // still busy
+  await quiet(); await add([{ t: "item", id: id(6), name: "Eggs" }]); assert.equal(await takeNews(q, "Ann"), null); await quiet();
+  await applyOps(q, [{ t: "item", id: id(2), gone: true }], "Ann");   // changed their mind
+  const n = (await takeNews(q, "Ann"))!; assert.equal(n.user, "u1");
+  assert.deepEqual(newsText(n, "Ann", "en"), [{ kind: "shop", title: "Ann added to the shopping list", body: "Milk (2), Eggs" }, { kind: "cal", title: "Ann added to the calendar", body: "Tue 5 Jan 16:00: Dentist\nWed 6 Jan: Bins" }]);
+  assert.equal(await takeNews(q, "Ann"), null); await putBack(q, n.ids); assert.equal((await takeNews(q, "Ann"))!.items.length, 2);
+  // sent twice, ticked, changed, taken back, moved: no news
+  for (const ops of [[{ t: "item", id: id(1), name: "Milk", qty: "2" }], [{ t: "item", id: id(1), done: true }], [{ t: "item", id: id(1), done: false }], [{ t: "item", id: id(2), gone: false }], [{ t: "event", id: id(3), day: "2027-01-07" }], [{ t: "habit", id: id(9), name: "Water", day: D }]] as Op[][]) assert.equal(await add(ops), false, JSON.stringify(ops));
+  await q("update items set done_at = now() - interval '1 day' where id = $1", [id(1)]); assert.equal(await add([{ t: "item", id: id(1), done: false }], "+Mo", "u3"), true); await quiet();   // needed again
+  assert.equal(newsText((await takeNews(q, "+Mo"))!, "+Mo", "af")[0].title, "Mo het iets op die inkopielys gesit");
+  await add([{ t: "item", id: id(7), name: "Rice" }]); await quiet("6 minutes"); await add([{ t: "item", id: id(8), name: "Tea" }]); assert.equal((await takeNews(q, "Ann"))!.items.length, 2);   // a long session does not wait for ever
+  await add([{ t: "item", id: id(10), name: "Old" }]); await quiet("20 hours"); assert.deepEqual(newsText((await takeNews(q, "Ann"))!, "Ann", "en"), []);
 });
 test("a jar says how much a month is needed", () => {
   const jar = { id: "j", name: "America", goal: 40000, due: "2027-08-01", kind: "trip" as const, by: "" }, P = (amount: number, day: string) => ({ id: day + amount, jar: "j", amount, day, by: "" });

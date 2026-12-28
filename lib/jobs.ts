@@ -7,6 +7,7 @@ import { moment, today } from "./clock.ts";
 import { db } from "./db.ts";
 import { date, plus } from "./days.ts";
 import { dueBetween, eventText, isFor, jobKey, morningText, stillDue, todoDue, weekText, type Job } from "./remind.ts";
+import { newsText, putBack, QUIET, takeNews } from "./news.ts";
 import { readAll, type Query } from "./store.ts";
 import { syncWatches, watchKeys } from "./watch.ts";
 import type { Lang } from "./words.ts";
@@ -29,6 +30,8 @@ export async function plan() {
   await later(dueBetween(events, now, now + 36 * HOUR, todos));
   for (const d of [t, plus(t, 1), plus(t, 2)]) for (const [kind, at] of [["morning", "06:30"], ["tick", "03:10"], ["week", "18:30"]] as const) if (kind !== "week" || date(d).getDay() === 0) if (moment(d, at) > now) await later([{ kind, day: d, due: moment(d, at) }]);
 }
+/** Someone added something. The others hear once it has been quiet for a moment. */
+export const tell = (id: string, by: string) => later([{ kind: "news", id, by, day: today(), due: Date.now() + QUIET * 1000 }]);
 /** Starts the nightly job if it is not running, for instance on the first day. */
 let kicked = "";
 export async function wake() {
@@ -80,9 +83,25 @@ export async function notify(p: Phone, msg: { title: string; body: string; url: 
     else throw e;
   }
 }
+async function news(j: Job & { kind: "news" }) {
+  const n = await takeNews(q, j.by);
+  if (!n) return;   // still busy adding, and a later job follows, or someone was told already
+  const phones = (await q("select endpoint, user_id, name, lang, keys from phones")).rows as (Phone & { user_id: string })[];
+  let failed: unknown;
+  for (const p of phones) {
+    if (n.user ? p.user_id === n.user : p.name === j.by) continue;   // not to the one who added it
+    for (const { kind, title, body } of newsText(n, j.by, p.lang)) {
+      const tag = `${jobKey(j)}-${kind}`, key = `${tag}-${p.endpoint}`;
+      if (!(await q("insert into sent (key) values ($1) on conflict do nothing returning key", [key])).rows.length) continue;
+      try { await notify(p, { title, body, url: kind === "shop" ? "/#shop" : "/#cal", tag }); } catch (e) { failed = e; await q("delete from sent where key = $1", [key]); }
+    }
+  }
+  if (failed) { await putBack(q, n.ids); throw failed; }   // the queue tries again, and skips the phones that have it
+}
 /** Called by the queue at the due time. The queue may call twice, so `sent` decides, one phone at a time. */
 export async function run(j: Job) {
-  if (j.kind === "tick") { await watches(true); if (await night()) await watches(true); await plan(); await q("delete from sent where at < now() - interval '14 days'"); return; }
+  if (j.kind === "news") return news(j);
+  if (j.kind === "tick") { await watches(true); if (await night()) await watches(true); await plan(); await q("delete from sent where at < now() - interval '14 days'"); await q("delete from news where at < now() - interval '14 days'"); return; }
   if (Date.now() - j.due > 2 * HOUR) return;
   const all = await readAll(q), phones = (await q("select endpoint, name, lang, keys from phones")).rows as Phone[], names = phones.map((p) => p.name);
   const event = j.kind === "event" ? all.events.find((e) => e.id === j.id) : undefined, todo = j.kind === "todo" ? all.todos.find((x) => x.id === j.id) : undefined, thing = event ?? todo;
