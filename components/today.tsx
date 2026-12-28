@@ -30,7 +30,7 @@ function Strip(c: Ctx) {
 
 export function Today(c: Ctx) {
   const { t, today, todos, events, items } = c, on = onDay(events, today), train = c.sessions.filter((s) => s.day === today);
-  const open = todos.filter((d) => !d.on), late = open.filter((d) => d.day && d.day < today), rest = open.filter((d) => !d.day || d.day >= today).sort((a, b) => (a.day === today ? 0 : a.day ? 2 : 1) - (b.day === today ? 0 : b.day ? 2 : 1) || (a.day ?? "").localeCompare(b.day ?? ""));
+  const open = todos.filter((d) => !d.on), late = open.filter((d) => d.day && d.day < today), rest = open.filter((d) => !d.day || d.day >= today).sort((a, b) => (a.day === today ? 0 : a.day ? 2 : 1) - (b.day === today ? 0 : b.day ? 2 : 1) || (a.day ?? "").localeCompare(b.day ?? "") || (a.time ?? "99").localeCompare(b.time ?? "99"));
   const done = todos.filter((d) => d.on === today), soon = Array.from({ length: 7 }, (_, i) => plus(today, i + 1)).map((d) => ({ d, rows: onDay(events, d).filter((e) => e.rep !== "day") })).filter((x) => x.rows.length);
   const listed = new Set(items.filter((i) => !i.done).map((i) => i.name.toLowerCase())), low = c.often.filter((o) => !listed.has(o.name.toLowerCase())).slice(0, 8);
   return (

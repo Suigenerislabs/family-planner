@@ -7,11 +7,11 @@ import { isFamily } from "../lib/family.ts";
 import { guessCat, parseLines } from "../lib/groceries.ts";
 import { quick } from "../lib/quick.ts";
 import { moment, today } from "../lib/clock.ts";
-import { dueBetween, eventText, isFor, morningText, stillDue, weekText } from "../lib/remind.ts";
+import { dueBetween, eventText, isFor, morningText, stillDue, todoDue, weekText } from "../lib/remind.ts";
 import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
-import { plus } from "../lib/days.ts";
+import { nextTime, plus, todosOn } from "../lib/days.ts";
 import { asText, syncWatches, watchKeys } from "../lib/watch.ts";
 import { applyOps, opsSchema, readAll, type Query } from "../lib/store.ts";
 import { buildPlan } from "../lib/plan.ts";
@@ -27,7 +27,7 @@ const D = new Date().toISOString().slice(0, 10);
 const OPS: Op[] = [
   { t: "item", id: id(1), name: "Milk", cat: "dairy", qty: "2" }, { t: "item", id: id(2), name: "Eggs" }, { t: "item", id: id(1), done: true }, { t: "item", id: id(2), qty: "12" }, { t: "item", id: id(3), done: true },
   { t: "event", id: id(4), name: "Dentist", day: D, time: "16:00", mins: 45, who: "A" }, { t: "event", id: id(4), time: null, note: "bring card" }, { t: "event", id: id(5), name: "Swim", day: D, rep: "week", skip: ["2027-01-05"] }, { t: "event", id: id(6), name: "No day" }, { t: "event", id: id(5), until: "2030-01-01" }, { t: "event", id: id(5), until: null },
-  { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true },
+  { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true }, { t: "todo", id: id(21), name: "Bins", day: D, time: "07:00", rep: "week", remind: 0, who: "A" }, { t: "todo", id: id(21), remind: 10 },
   { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
   { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
   { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
@@ -64,7 +64,7 @@ test("understands what is typed", () => {
     ["Bo swimming every thursday 9:30-10:15", "event|Bo swimming|2026-12-31|09:30|45|week|Bo"], ["Ouma verjaarsdag 14 Maart", "event|Ouma verjaarsdag|2027-03-14||60|year|"], ["braai Saturday at 6", "event|Braai|2027-01-02|18:00|60||"],
     ["meeting next tuesday 10h00", "event|Meeting|2026-12-29|10:00|60||"], ["dinner 7pm", "event|Dinner|2026-12-28|19:00|60||"], ["dinner 10pm", "event|Dinner|2026-12-27|22:00|60||"], ["lunch 11-1pm tomorrow", "event|Lunch|2026-12-28|11:00|120||"],
     ["call the bank tomorrow", "todo|Call the bank|2026-12-28||60||"], ["renew passport", "todo|Renew passport|||60||"], ["koop melk, 2 brood", "item|Melk, 2 brood|||60||"], ["milk", "item|Milk|||60||"], ["buy sun cream", "item|Sun cream|||60||"],
-    ["leave 5/1", "event|Leave|2027-01-05||60||"], ["vlug môre 06:15", "event|Vlug|2026-12-28|06:15|60||"], ["wash the car", "todo|Wash the car|||60||"], ["fix 2 lights", "todo|Fix 2 lights|||60||"], ["31 feb thing", "todo|31 feb thing|||60||"], ["one more thing", "todo|One more thing|||60||"],
+    ["leave 5/1", "event|Leave|2027-01-05||60||"], ["vlug môre 06:15", "event|Vlug|2026-12-28|06:15|60||"], ["wash the car", "todo|Wash the car|||60||"], ["fix 2 lights", "todo|Fix 2 lights|||60||"], ["31 feb thing", "todo|31 feb thing|||60||"], ["remind me to pay school fees friday 8am", "todo|Pay school fees|2027-01-01|08:00|60||"], ["take out the bins thu 7am every week", "todo|Take out the bins|2026-12-31|07:00|60|week|"], ["call mom 5pm", "todo|Call mom|2026-12-28|17:00|60||"], ["water the plants every monday", "todo|Water the plants|2026-12-28||60|week|"], ["herinner my om melk te koop môre 10:00", "todo|Melk te koop|2026-12-28|10:00|60||"], ["check in 14-15:00 tomorrow", "event|Check in|2026-12-28|14:00|60||"], ["one more thing", "todo|One more thing|||60||"],
   ];
   for (const [s, want] of T) assert.equal(q(s), want, s);
 });
@@ -163,7 +163,7 @@ test("only a missed long run moves, only one day, and only when that is known to
 });
 test("Sunday evening sums up the week", () => {
   const s = (o: object) => ({ id: "1", goal: null, who: "Ann", time: null, kind: "easy", km: 5, mins: 0, note: "", on: null, felt: null, said: "", ran: null, by: "", ...o }) as Data["sessions"][number];
-  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, who: "", on: "2027-01-06", by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
+  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, time: null, rep: "" as const, remind: null, who: "", on: "2027-01-06", by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
   assert.deepEqual(weekText(d, "2027-01-10", "Ann", ["Ann"], "en"), { title: "This week", body: "Ann: 5,2 of 10 km\n1 to-do done\nNext week:\nMon 09:00 Dentist\nSun Long run 12 km" });
   assert.equal(weekText({ events: [], todos: [], sessions: [] }, "2027-01-10", "Ann", ["Ann"], "af"), null);
 });
@@ -202,4 +202,16 @@ test("Claude can add a habit and tick it, once a day", async () => {
   const h = d.habits[0].id, c = (o: object) => toChange({ changes: [{ id: h, ...o } as any] }, d, P, T);
   await applyOps(q, c({ done: true }), "Ann"); d = await readAll(q); assert.equal(c({ done: true }).length, 0); assert.equal(seen(d, T, 1, P, T).habits[0].doneToday, true);
   assert.throws(() => c({ done: true, day: plus(T, 1) }), /today or the past/); assert.throws(() => c({ km: 5 }), /A habit has/); await applyOps(q, c({ done: false }), "Ann"); assert.equal((await readAll(q)).marks.length, 0); assert.deepEqual(c({ remove: true }), [{ t: "habit", id: h, gone: true }]);
+});
+
+test("a to-do reminds once at its time, and a repeating one moves on", async () => {
+  const x = { id: "t", name: "Bins", day: "2027-01-04", time: "07:00", who: "", rep: "week" as const, remind: 10, on: null, by: "" }, from = moment("2027-01-04", "00:30"), [j] = dueBetween([], from, from + 36 * 3_600_000, [x]);
+  if (j.kind !== "todo") throw 0;
+  assert.equal(new Date(j.due).toISOString(), "2027-01-04T04:50:00.000Z"); assert.deepEqual(eventText(x, j, "en", j.due), { title: "Bins", body: "In 10 minutes" });
+  assert.ok(todoDue(j, x) && !todoDue(j, { ...x, on: "2027-01-04" }) && !todoDue(j, { ...x, day: "2027-01-11" }) && !todoDue(j, { ...x, remind: null }) && !todoDue(j, undefined));
+  assert.equal(dueBetween([], from, from + 36 * 3_600_000, [{ ...x, time: null }, { ...x, remind: null }, { ...x, on: "2027-01-04" }, { ...x, day: null }]).length, 0);
+  for (const [day, now, rep, want] of [["2027-01-04", "2027-01-04", "week", "2027-01-11"], ["2027-01-04", "2027-01-20", "week", "2027-01-25"], ["2027-01-04", "2027-01-03", "week", "2027-01-11"], ["2027-01-31", "2027-02-01", "month", "2027-02-28"], ["2027-01-04", "2027-01-06", "day", "2027-01-07"]] as const) assert.equal(nextTime({ day, rep }, now), want);
+  assert.deepEqual(["2027-01-04", "2027-01-05", "2027-01-11"].map((d) => todosOn([x], d).length), [1, 0, 1]);
+  const q = await fresh(), T = today(), P = ["Ann"]; await applyOps(q, toAdd({ todos: [{ name: "Tablets", time: "08:00", repeat: "day" }] }, await readAll(q), P).ops, "Ann"); const d = await readAll(q), t = d.todos[0]; assert.deepEqual([t.day, t.time, t.rep, t.remind], [T, "08:00", "day", 0]);
+  await applyOps(q, toChange({ changes: [{ id: t.id, done: true }] }, d, P, T), "Ann"); assert.deepEqual((await readAll(q)).todos.map((y) => [y.day, y.on]), [[plus(T, 1), null]]);
 });

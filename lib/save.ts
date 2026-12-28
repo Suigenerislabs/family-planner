@@ -15,6 +15,6 @@ export async function save(ops: Op[], by: string) {
   catch (e) { await q("rollback").catch(() => {}); throw e; }
   finally { c.release(); }
   const kinds = new Set(ops.map((o) => o.t));
-  if (kinds.has("event")) then(plan);
+  if (kinds.has("event") || kinds.has("todo")) then(plan);
   if (kinds.has("session") || kinds.has("goal")) then(() => watches(true));
 }

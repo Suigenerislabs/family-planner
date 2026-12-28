@@ -6,7 +6,7 @@ import type { Event, Habit, Item, Jar, Op, Rep, Session, Todo } from "@/lib/type
 import { flip } from "./habits";
 import { say as word, type Ctx } from "./planner";
 
-export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean } | { t: "habit"; row: Habit; fresh?: boolean } | { t: "jar"; row: Jar; fresh?: boolean };
+export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string; fresh?: boolean } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean } | { t: "habit"; row: Habit; fresh?: boolean } | { t: "jar"; row: Jar; fresh?: boolean };
 const REMIND = [null, 0, 10, 30, 60, 120, 1440];
 const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
@@ -26,7 +26,7 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
     if (what.t === "habit") send([{ t: "habit", id, name, who: people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
     else if (what.t === "jar") { const goal = Math.round(parseFloat(g("goal").replace(/\s/g, "").replace(",", ".")) || 0); if (goal < 1 || goal > 1e8) return; send([{ t: "jar", id, name, goal }]); }
     else if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
-    else if (what.t === "todo") send([{ t: "todo", id, name, day: g("day") || null, who: g("who") }]);
+    else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, who: people.length ? g("who") : what.row.who }]); }
     else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
     shut();
   }
@@ -40,6 +40,8 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
     const old = what.row.skip; send([{ t: "event", id: row.id, skip: [...old, what.day] }]); say(t.removed(what.row.name), () => send([{ t: "event", id: row.id, skip: old }])); shut();
   }
   const who = (v: string, none = t.all) => people.length > 0 && <label>{t.who}<select name="who" defaultValue={v}><option value="">{none}</option>{[...new Set([...people, ...(v ? [v] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>;
+  const repeat = (v: Rep) => <label>{t.rep}<select name="rep" defaultValue={v}>{(["", "day", "week", "month", "year"] as const).map((r) => <option key={r} value={r}>{t.reps[r]}</option>)}</select></label>;
+  const remind = (v: number | null, zero = t.reminds(0)) => <label>{t.remind}<select name="remind" defaultValue={v ?? ""}>{[...new Set([...REMIND, v])].sort((a, b) => (a ?? -1) - (b ?? -1)).map((m) => <option key={String(m)} value={m ?? ""}>{m === 0 ? zero : t.reminds(m)}</option>)}</select></label>;
   const e = what.t === "event" ? what.row : null;
   return (
     <dialog ref={box} onClose={close} onClick={(x) => { if (x.target === box.current) shut(); }}>
@@ -52,13 +54,17 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
           {what.row.on && <><label>{t.felt}<select name="felt" defaultValue={what.row.felt ?? ""}><option value="" />{t.feels.map((f, i) => <option key={f} value={i + 1}>{f}</option>)}</select></label><label>{t.said} {t.both}<input name="said" defaultValue={what.row.said} maxLength={500} /></label></>}
         </>}
         {what.t === "item" && <><label>{t.qty}<input name="qty" defaultValue={what.row.qty} maxLength={40} /></label><label>{t.aisle}<select name="cat" defaultValue={what.row.cat}>{CATS.map((c) => <option key={c} value={c}>{t.cats[c]}</option>)}</select></label></>}
-        {what.t === "todo" && <><label>{t.day}<input type="date" name="day" defaultValue={what.row.day ?? ""} /></label>{who(what.row.who)}</>}
+        {what.t === "todo" && <>
+          <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={what.row.day ?? ""} /></label><label>{t.time}<input type="time" name="time" defaultValue={what.row.time ?? ""} /></label></div>
+          <div className="two">{remind(what.row.time ? what.row.remind : 0, t.atTime)}{repeat(what.row.rep ?? "")}</div>
+          {who(what.row.who)}
+        </>}
         {what.t === "habit" && <>{who(what.row.who, t.together)}{!what.fresh && <fieldset><legend>{t.last7}</legend><div className="wd">{Array.from({ length: 7 }, (_, i) => plus(c.today, i - 6)).map((d) => <button type="button" key={d} aria-label={word(d, c.lang, { weekday: "long", day: "numeric", month: "long" })} aria-pressed={c.marks.some((m) => m.habit === row.id && m.day === d)} onClick={() => send(flip(c, row.id, d))}>{word(d, c.lang, { weekday: "short" }).slice(0, 2)}</button>)}</div></fieldset>}</>}
         {what.t === "jar" && <label>{t.jarGoal}<input name="goal" inputMode="numeric" defaultValue={what.row.goal || ""} maxLength={12} required /></label>}
         {e && <>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={e.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={e.time ?? ""} /></label></div>
-          <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label><label>{t.rep}<select name="rep" defaultValue={e.rep}>{(["", "day", "week", "month", "year"] as const).map((r) => <option key={r} value={r}>{t.reps[r]}</option>)}</select></label></div>
-          <label>{t.remind}<select name="remind" defaultValue={e.remind ?? ""}>{[...new Set([...REMIND, e.remind])].sort((a, b) => (a ?? -1) - (b ?? -1)).map((m) => <option key={String(m)} value={m ?? ""}>{t.reminds(m)}</option>)}</select></label>
+          <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label>{repeat(e.rep)}</div>
+          {remind(e.time ? e.remind : 30)}
           {who(e.who)}<label>{t.note}<input name="note" defaultValue={e.note} maxLength={500} /></label>
         </>}
         <button className="main">{t.save}</button>

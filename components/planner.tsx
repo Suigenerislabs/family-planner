@@ -31,7 +31,7 @@ async function keepForOffline() {
   await Promise.all(["/", ...new Set(files)].map(async (f) => { if (f !== "/" && (await box.match(f))) return; const r = await fetch(f); if (r.ok && !r.redirected) await box.put(f, r); }));
 }
 
-export const say = (s: string, lang: Lang, o: Intl.DateTimeFormatOptions) => date(s).toLocaleDateString(lang === "af" ? "af-ZA" : "en-ZA", o);
+export const say = (s: string, lang: Lang, o: Intl.DateTimeFormatOptions) => date(s).toLocaleDateString(lang === "af" ? "af-ZA" : "en-GB", o);
 
 /** How much of a plan has been run, from 0 to 1. */
 const along = (all: Session[], goal: string) => { const s = all.filter((x) => x.goal === goal), sum = s.reduce((n, x) => n + x.km, 0); return sum ? Math.min(1, s.reduce((n, x) => n + (x.on ? x.ran ?? x.km : 0), 0) / sum) : 0; };
@@ -81,7 +81,7 @@ export function Planner() {
     else if (guess) {
       const id = crypto.randomUUID(), { name, time, mins, rep, who } = guess;
       if (kind === "event") send([{ t: "event", id, name, day: when, time, mins, rep, who, remind: time && rep !== "day" ? 30 : null }]);
-      else send([{ t: "todo", id, name, day: guess.dated ? guess.day : null, who }]);
+      else send([{ t: "todo", id, name, day: guess.dated || time || rep ? when : null, time, rep, remind: time ? 0 : null, who }]);
     }
     setText(""); setPick(null);
   }
@@ -107,7 +107,7 @@ export function Planner() {
       <footer>
         {toast && <div className="toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={toast.undo}>{t.undo}</button>}</div>}
         {guess && <div className="guess">
-          <p><b>{guess.name}</b>{kind !== "item" && [kind === "event" ? when : guess.dated ? guess.day : null].filter(Boolean).map((d) => <span key="d">{say(d!, lang, { weekday: "short", day: "numeric", month: "short" })}</span>)}{kind === "event" && <span>{guess.time ?? t.allDay}</span>}{kind === "event" && guess.rep && <span>{t.reps[guess.rep]}</span>}{kind !== "item" && guess.who && <span>{guess.who}</span>}</p>
+          <p><b>{guess.name}</b>{kind !== "item" && [kind === "event" || guess.dated || guess.time || guess.rep ? when : null].filter(Boolean).map((d) => <span key="d">{say(d!, lang, { weekday: "short", day: "numeric", month: "short" })}</span>)}{kind !== "item" && (guess.time || kind === "event") && <span>{guess.time ?? t.allDay}</span>}{kind !== "item" && guess.rep && <span>{t.reps[guess.rep]}</span>}{kind !== "item" && guess.who && <span>{guess.who}</span>}</p>
           <div>{(["event", "todo", "item"] as const).map((k) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setPick(k)}>{t.kinds[k]}</button>)}</div>
         </div>}
         {chips.length > 0 && <div className="chips" aria-label={t.often}>{chips.map((c) => <button key={c.name} onClick={() => { buy(c.name); setText(""); }}>{c.name}</button>)}</div>}

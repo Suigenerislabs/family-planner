@@ -14,6 +14,8 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - By itself: `lib/auto.ts` is the nightly housekeeping (old ticks, usual shopping, a missed long run). It must be safe to run twice, and never guess about training.
 - Claude: `/mcp` offers three tools from `lib/claude.ts`, behind the same family list. They make the same ops as the phones and go through `lib/save.ts`.
 - Habits: `lib/habits.ts` counts the days. Ticks older than 60 days travel as one short string per habit (`past`), so the phone never downloads a year of rows.
+- To-dos: they have a time, a reminder and a repeat. Ticking a repeating one moves it to its next day (`nextTime` in `lib/days.ts`) instead of closing it.
+- Calendar: day, week and month all read `entries` in `components/calendar.tsx`, which joins events, training and to-dos. On a wide screen the week becomes seven columns.
 - Offline: `public/sw.js` keeps the page and its code. The cache name also appears in `components/planner.tsx`.
 - Tables: add a new numbered file in `db/`. Never edit one that has been deployed. They run on each deploy.
 - Words: everything on screen lives in `lib/words.ts`, in English and Afrikaans.

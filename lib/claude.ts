@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { today } from "./clock.ts";
-import { gap, onDay, plus } from "./days.ts";
+import { gap, nextTime, onDay, plus } from "./days.ts";
 import { guessCat, parseLines } from "./groceries.ts";
 import { opsSchema, type Query, readAll } from "./store.ts";
 import { kept, streak } from "./habits.ts";
@@ -22,7 +22,7 @@ const rep = z.enum(["day", "week", "month", "year"]), run = z.enum(["easy", "ste
 export const addShape = z.object({
   shopping: z.array(z.object({ name: name.describe("One thing, such as \"Milk\""), qty: z.string().max(40).optional().describe("Such as \"2\" or \"1 kg\"") })).max(50).optional(),
   events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
-  todos: z.array(z.object({ name, day: day.optional(), who: who.optional() })).max(30).optional(),
+  todos: z.array(z.object({ name, day: day.optional(), time: time.optional().describe("When to be reminded"), who: who.optional(), repeat: rep.optional(), remind: remind.optional().describe("Minutes before `time`. Default 0, null for none") })).max(30).optional(),
   habits: z.array(z.object({ name, who: who.optional().describe("Leave out for one kept together") })).max(10).optional().describe("A new habit to tick every day"),
   training: z.array(z.object({ kind: run, day, time: time.optional(), km: km.optional(), mins: mins.optional(), who, note: note.optional() })).max(30).optional(),
 });
@@ -58,7 +58,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   }
   for (const x of a.todos ?? []) {
     if (twice(`t${x.name}`) || (d.todos.some((y) => !y.on && same(y.name, x.name)) && had(x.name))) continue;
-    ops.push({ t: "todo", id: id(), name: x.name, day: x.day ?? null, who: person(x.who, people) });
+    ops.push({ t: "todo", id: id(), name: x.name, day: x.day ?? (x.time || x.repeat ? now : null), time: x.time ?? null, rep: x.repeat ?? "", remind: !x.time ? null : x.remind !== undefined ? x.remind : 0, who: person(x.who, people) });
   }
   for (const h of a.habits ?? []) {
     const w = person(h.who, people);
@@ -73,7 +73,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   return { ops, there };
 }
 
-const FITS = { item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
+const FITS = { item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "time", "remind", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
 export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string[], now: string): Op[] {
   return a.changes.flatMap(({ id, remove, done, ...set }): Op | Op[] => {
     const h = d.habits.find((x) => x.id === id);
@@ -93,6 +93,11 @@ export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string
     const old = d.sessions.find((x) => x.id === id);
     if (old?.kind === "race") throw new Told("Race day is changed in the app, with its plan.");
     const op = { t, id, ...set, ...(set.who !== undefined ? { who: person(set.who, people) } : {}), ...(set.km !== undefined ? { km: r1(set.km) } : {}), ...(set.time === null && t === "event" ? { remind: null } : {}) } as Record<string, unknown>;
+    const task = d.todos.find((x) => x.id === id);
+    if (task && set.time && set.remind === undefined && task.remind == null) op.remind = 0;
+    if (task && set.time === null) op.remind = null;
+    if (task && set.time && !(set.day ?? task.day)) op.day = now;
+    if (task?.rep && done) { op.day = nextTime(task, now); return op as Op; }
     if (done !== undefined) t === "item" ? (op.done = done) : (op.on = done ? (old && old.day < now ? old.day : now) : null);
     return op as Op;
   });

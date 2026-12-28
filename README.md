@@ -37,7 +37,7 @@ Easy, steady and long runs for the next ten days are sent. intervals.icu passes 
 
 ## What it does by itself
 
-- Reminds you 30 minutes before timed events, sends the day's plan at 06:30, and sums up the week on Sunday at 18:30.
+- Reminds you 30 minutes before timed events and at the time of a to-do, sends the day's plan at 06:30, and sums up the week on Sunday at 18:30.
 - Clears ticked shopping overnight, and puts back what you buy at regular times once it has seen four purchases. Take it off the list and it stays off until you buy it again.
 - Sends runs to the watch and ticks them off with the real distance, even when they were run a day early or late.
 - Moves a missed long run to the next day, once, and only when a watch confirms it was missed and the days around it are easy. Other missed runs are let go.

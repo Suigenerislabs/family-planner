@@ -1,4 +1,4 @@
-import { ends } from "@/lib/days";
+import { ends, nextTime } from "@/lib/days";
 import type { Event, Session, Todo } from "@/lib/types";
 import { say, type Ctx } from "./planner";
 
@@ -15,11 +15,18 @@ export function EventRow({ e, day, c }: { e: Event; day: string; c: Ctx }) {
     </button></li>
   );
 }
+export const Bell = ({ label }: { label: string }) => <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={label}><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 22h4" /></svg>;
 export function TodoRow({ d, c }: { d: Todo; c: Ctx }) {
+  function tick() {
+    if (!d.rep || d.on) return c.send([{ t: "todo", id: d.id, on: d.on ? null : c.today }]);
+    const day = nextTime(d, c.today);
+    c.send([{ t: "todo", id: d.id, day }]); c.say(c.t.againOn(say(day, c.lang, { weekday: "long", day: "numeric", month: "long" })), () => c.send([{ t: "todo", id: d.id, day: d.day }]));
+  }
+  const small = [d.who, d.day && d.day !== c.today ? say(d.day, c.lang, { weekday: "short", day: "numeric", month: "short" }) : "", d.rep ? c.t.reps[d.rep] : ""].filter(Boolean).join(", ");
   return (
     <li className={d.on ? "got" : ""}>
-      <button className="tick" role="checkbox" aria-checked={!!d.on} onClick={() => c.send([{ t: "todo", id: d.id, on: d.on ? null : c.today }])}>
-        <span className="box" aria-hidden="true" /><span className="nm">{d.name}{(d.who || (d.day && d.day !== c.today)) && <small>{[d.who, d.day && d.day !== c.today ? say(d.day, c.lang, { weekday: "short", day: "numeric", month: "short" }) : ""].filter(Boolean).join(", ")}</small>}</span>
+      <button className="tick" role="checkbox" aria-checked={!!d.on} onClick={tick}>
+        <span className="box" aria-hidden="true" /><span className="nm">{d.name}{small && <small>{small}</small>}</span>{!d.on && d.time && d.remind != null && <Bell label={c.t.reminded} />}{d.time && <b>{d.time}</b>}
       </button>
       <More label={`${c.t.edit}: ${d.name}`} onClick={() => c.edit({ t: "todo", row: d })} />
     </li>

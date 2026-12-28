@@ -1,16 +1,21 @@
 // Works out what to say and when. No sending happens here, so all of it can be tested.
-import { monday, onDay, plus } from "./days.ts";
+import { monday, onDay, plus, todosOn } from "./days.ts";
 import { moment, today } from "./clock.ts";
 import type { Event, Session, Todo } from "./types.ts";
 import { words, type Lang } from "./words.ts";
 
-export type Job = { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "week"; day: string; due: number } | { kind: "tick"; day: string; due: number };
-export const jobKey = (j: Job) => (j.kind === "event" ? `e-${j.id}-${j.day}-${j.due}` : `${j.kind}-${j.day}`);
+export type Job = { kind: "todo"; id: string; day: string; due: number } | { kind: "event"; id: string; day: string; due: number } | { kind: "morning"; day: string; due: number } | { kind: "week"; day: string; due: number } | { kind: "tick"; day: string; due: number };
+export const jobKey = (j: Job) => (j.kind === "event" || j.kind === "todo" ? `${j.kind[0]}-${j.id}-${j.day}-${j.due}` : `${j.kind}-${j.day}`);
 const DAY = 864e5, MORNING = "06:30";
 
 /** Every reminder due between two moments. */
-export function dueBetween(events: Event[], from: number, to: number): Job[] {
+export function dueBetween(events: Event[], from: number, to: number, todos: Todo[] = []): Job[] {
   const out: Job[] = [];
+  for (const x of todos) {
+    if (x.on || !x.day || x.time == null || x.remind == null) continue;
+    const due = moment(x.day, x.time) - x.remind * 60_000;
+    if (due > from && due <= to) out.push({ kind: "todo", id: x.id, day: x.day, due });
+  }
   for (let d = today(new Date(from)); moment(d, "00:00") <= to + 7 * DAY; d = plus(d, 1))
     for (const e of onDay(events, d)) {
       if (e.time == null || e.remind == null) continue;
@@ -21,10 +26,11 @@ export function dueBetween(events: Event[], from: number, to: number): Job[] {
 }
 /** True while the event still stands as it was when the reminder was set. */
 export const stillDue = (j: Job & { kind: "event" }, e?: Event) => !!e && e.time != null && e.remind != null && onDay([e], j.day).length === 1 && moment(j.day, e.time) - e.remind * 60_000 === j.due;
+export const todoDue = (j: Job & { kind: "todo" }, x?: Todo) => !!x && !x.on && x.day === j.day && x.time != null && x.remind != null && moment(x.day, x.time) - x.remind * 60_000 === j.due;
 /** Things for one person go to that person. Everything else, children's things included, goes to everyone. */
 export const isFor = (who: string, name: string, names: string[]) => !who || who.toLowerCase() === name.toLowerCase() || !names.some((n) => n.toLowerCase() === who.toLowerCase());
 
-export function eventText(e: Event, j: { day: string }, lang: Lang, now = Date.now()) {
+export function eventText(e: { name: string; time: string | null; who: string; note?: string }, j: { day: string }, lang: Lang, now = Date.now()) {
   const t = words[lang], away = Math.round((moment(j.day, e.time!) - now) / 60_000);
   return { title: e.name, body: [away > 1 && away < 120 ? t.inMins(away) : `${j.day === today(new Date(now)) ? "" : `${t.tomorrow}, `}${e.time}`, e.who, e.note].filter(Boolean).join(". ") };
 }
@@ -32,7 +38,7 @@ export function morningText(d: { events: Event[]; todos: Todo[]; sessions: Sessi
   const t = words[lang], mine = <T extends { who: string }>(l: T[]) => l.filter((x) => isFor(x.who, name, names));
   const on = mine(onDay(d.events, day)).filter((e) => e.rep !== "day").map((e) => (e.time ? `${e.time} ${e.name}` : e.name));
   const run = mine(d.sessions).filter((s) => s.day === day && !s.on).map((s) => t.kindsRun[s.kind] + (s.km ? ` ${String(s.km).replace(".", ",")} km` : ""));
-  const due = mine(d.todos).filter((x) => !x.on && x.day && x.day <= day).map((x) => x.name);
+  const due = mine(d.todos).filter((x) => !x.on && x.day && x.day <= day).map((x) => (x.time && x.day === day ? `${x.time} ${x.name}` : x.name));
   const all = [...on, ...run, ...due];
   return all.length ? { title: t.tabs.today, body: all.slice(0, 6).join("\n") + (all.length > 6 ? `\n+${all.length - 6}` : "") } : null;
 }
@@ -49,6 +55,7 @@ export function weekText(d: { events: Event[]; todos: Todo[]; sessions: Session[
   for (let i = 0; i < 7; i++) {
     const at = plus(next, i), wd = new Date(`${at}T12:00:00Z`).toLocaleDateString(lang === "af" ? "af-ZA" : "en-ZA", { weekday: "short", timeZone: "UTC" }).replace(".", "");
     for (const e of onDay(d.events, at)) if (e.rep !== "day" && isFor(e.who, name, names)) ahead.push(`${wd} ${e.time ? `${e.time} ` : ""}${e.name}`);
+    for (const x of todosOn(d.todos, at)) if (!x.on && x.rep !== "day" && isFor(x.who, name, names)) ahead.push(`${wd} ${x.time ? `${x.time} ` : ""}${x.name}`);
     for (const s of d.sessions) if (s.day === at && !s.on && (s.kind === "long" || s.kind === "race") && isFor(s.who, name, names)) ahead.push(`${wd} ${t.kindsRun[s.kind]} ${k(s.km)} km`);
   }
   if (ahead.length) lines.push(`${t.nextWeek}:`, ...ahead.slice(0, 6), ...(ahead.length > 6 ? [`+${ahead.length - 6}`] : []));
