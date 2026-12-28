@@ -1,6 +1,6 @@
 # Family planner
 
-A private planner for one family: today at a glance, a shared calendar with reminders, to-dos, a shopping list, and training plans that reach a Garmin watch. It updates on both phones, works without signal, and speaks English and Afrikaans.
+A private planner for one family: today at a glance, a shared calendar with reminders, to-dos, a shopping list, habits and savings. It updates on both phones, works without signal, and speaks English and Afrikaans.
 
 ## Set up
 
@@ -32,8 +32,12 @@ Easy, steady and long runs for the next ten days are sent. intervals.icu passes 
 ## Habits and savings
 
 - A habit takes one tap a day, for one person or kept together. Seven kept days earn a spare day, two at most, and a missed day uses one by itself. The three dots beside a habit open the last seven days, for a forgotten tick.
-- On Training, a runner moves along the road as the plan is run, and every run, strength session and habit fills a dot in the year.
+- Every habit, run and strength session fills a dot in the year.
 - A savings jar is filled in by hand. It has no link to a bank.
+
+## Your own picture
+
+At the bottom of Today, choose a picture for the top of the page. It is kept in the database and shown only after signing in. Never add it to this repo.
 
 ## What it does by itself
 

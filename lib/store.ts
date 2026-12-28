@@ -45,7 +45,7 @@ export async function version(q: Query): Promise<number> {
   return Number((await q("select v from list_version")).rows[0].v);
 }
 
-export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "past" | "often" | "onWatch" | "watch">> {
+export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "picture" | "past" | "often" | "onWatch" | "watch">> {
   const v = await version(q);   // read first: a change that lands in between is simply fetched again
   const { rows: items } = await q("select id, name, qty, cat, added_by as by, done_at is not null as done from items where gone_at is null order by created_at, id limit 500");
   const { rows: often } = await q("select (array_agg(name order by created_at desc))[1] as name, (array_agg(cat order by created_at desc))[1] as cat from items group by lower(name) order by count(*) desc, max(created_at) desc limit 60");
@@ -65,9 +65,10 @@ export async function readAll(q: Query): Promise<Data & Pick<State, "v" | "past"
   const { rows: old } = await q(`select 'h:' || habit as key, array_agg(distinct to_char(day, 'YYYY-MM-DD')) as days from marks where gone_at is null and day < current_date - 60 and day >= current_date - 370 group by habit
     union all select 'r:' || who, array_agg(distinct to_char(day, 'YYYY-MM-DD')) from sessions where gone_at is null and done_on is not null and day <= current_date - 200 and day >= current_date - 370 group by who`);
   const past = { from, of: Object.fromEntries(old.map((o) => [o.key, bits(o.days, from, 370)])) };
+  const picture = (await q("select (extract(epoch from at) * 1000)::bigint::text as at from pictures where name = 'family'")).rows[0]?.at ?? null;
   const { rows: sent } = await q("select session from watch_sent");
   const { rows: watch } = await q("select who, error from watch_state order by who");
-  return { v, items, events, todos, goals, sessions, habits, marks, jars, puts, past, often, onWatch: sent.map((r) => r.session), watch };
+  return { v, items, events, todos, goals, sessions, habits, marks, jars, puts, picture, past, often, onWatch: sent.map((r) => r.session), watch };
 }
 
 /** Call inside a transaction. Sending the same changes twice gives the same result. */

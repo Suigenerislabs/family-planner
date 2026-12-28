@@ -13,7 +13,7 @@ export type Put = { id: string; jar: string; amount: number; day: string; by: st
 export type Past = { from: string; of: Record<string, string> };
 export type Often = { name: string; cat: string };
 export type Data = { items: Item[]; events: Event[]; todos: Todo[]; goals: Goal[]; sessions: Session[]; habits: Habit[]; marks: Mark[]; jars: Jar[]; puts: Put[] };
-export type State = Data & { v: number; me: { id: string; name: string }; people: string[]; past: Past; often: Often[]; onWatch: string[]; watch: { who: string; error: string }[] };
+export type State = Data & { v: number; me: { id: string; name: string }; people: string[]; picture: string | null; past: Past; often: Often[]; onWatch: string[]; watch: { who: string; error: string }[] };
 
 type Change<T, K extends string> = { t: K; id: string; gone?: boolean } & Partial<Omit<T, "id" | "by" | "ran">>;
 /** One change to one thing. With everything in NEED it also creates the thing if it is missing. */

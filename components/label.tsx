@@ -40,28 +40,7 @@ const Crate = () => (
     <g fill="#8a4a1c">{[146, 172, 194].map((y) => <circle key={y} cx="213" cy={y} r="2.4" />)}</g>
   </>
 );
-/** The flat-topped mountain, and the road to it. */
-const TURNS = [[[262, 199], [275, 184], [342, 186], [347, 172]], [[347, 172], [351, 159], [285, 160], [287, 152]], [[287, 152], [290, 147], [306, 147], [306, 142]]];
-/** The point on the road after part of the way, and how small things look there. */
-function spot(along: number): [number, number, number] {
-  const k = Math.min(2.999, Math.max(0, along) * 3), [a, b, c, d] = TURNS[Math.floor(k)], u = k % 1, at = (i: number) => (1 - u) ** 3 * a[i] + 3 * (1 - u) ** 2 * u * b[i] + 3 * (1 - u) * u * u * c[i] + u ** 3 * d[i];
-  return [at(0), at(1), 1.5 - along * 0.7];
-}
-const Runner = ({ along }: { along: number }) => {
-  const [x, y, s] = spot(along);
-  return <g className="runner" style={{ transform: `translate(${x}px,${y - 2}px) scale(${s})` }} fill="none" strokeLinecap="round" strokeLinejoin="round"><g stroke="#3d0a13" strokeWidth="4.6"><path d="M0,-15L6,-9L4,0M0,-15L-5,-8L-12,-9" /></g><path d="M2,-28L0,-16" stroke="#17508a" strokeWidth="8" /><path d="M2,-27L9,-23L13,-27M2,-27L-5,-24L-7,-18" stroke="#f0c27a" strokeWidth="3.6" /><circle cx="4.500" cy="-37" r="5" fill="#f0c27a" /><path d="M-.5,-38a5,5 0 0 1 9.500,-2" stroke="#3d0a13" strokeWidth="3.4" /></g>;
-};
-const Road = ({ along }: { along: number | null }) => (
-  <>
-    <path d={rays(180, 124)} fill="#b32d3b" /><circle cx="180" cy="112" r="24" fill="#ffc94d" />
-    <path d="M120,164L206,118L222,86L238,80H352L362,92L386,72L400,88V164H120Z" fill="#5d0f1c" /><path d="M222,86L238,80H352L346,92L330,88L318,106L300,90L286,112L268,92L250,110L240,94Z" fill="#8c1e2d" />
-    <path d="M-2000,202L40,192Q230,128 400,140V202Z" fill="#8fc65a" /><path d="M-2000,202L60,199Q190,158 300,162T400,158V202Z" fill="#6da23d" />
-    <path d="M232,200C250,182 330,184 336,170C340,160 276,160 280,151C283,145 306,146 310,141L314,141C314,148 296,148 295,153C294,160 362,158 358,174C354,188 300,186 292,200Z" fill="#ffe9a8" />
-    <path d="M311,142V112" stroke="#fff" strokeWidth="3" /><path d="M312,112L334,119L312,127Z" fill="#fff" />{along != null && <Runner along={along} />}
-  </>
-);
-
-export function Label({ tab, hour, along = null }: { tab: Tab; hour: number; along?: number | null }) {
-  const scene: Record<Tab, ReactNode> = { today: <Day hour={hour} />, cal: <Farm />, shop: <Crate />, train: <Road along={along} /> };
+export function Label({ tab, hour }: { tab: Tab; hour: number }) {
+  const scene: Record<Tab, ReactNode> = { today: <Day hour={hour} />, cal: <Farm />, shop: <Crate /> };
   return <svg className="pic" viewBox="0 0 400 200" aria-hidden="true">{scene[tab]}</svg>;
 }

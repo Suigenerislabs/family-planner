@@ -33,6 +33,7 @@ export function Habits(c: Ctx) {
 /** Twelve rows, a dot for each day. Fuller days are stronger. */
 export function Year({ who, c }: { who: string; c: Ctx }) {
   const year = c.today.slice(0, 4), done = yearOf(year, who, c, c.past), race = new Set(c.goals.filter((g) => g.who === who).map((g) => g.day));
+  if (!done.size) return null;
   return (
     <section className="year"><h2>{who ? `${who}, ${year}` : year}<span>{c.t.yearDays(done.size)}</span></h2>
       <div role="img" aria-label={c.t.yearSay(who || c.me, year, done.size)}>
