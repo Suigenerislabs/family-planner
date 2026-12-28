@@ -17,8 +17,10 @@ export function EventRow({ e, day, c }: { e: Event; day: string; c: Ctx }) {
 }
 export const Bell = ({ label }: { label: string }) => <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={label}><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 22h4" /></svg>;
 const Lock = ({ label }: { label: string }) => <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={label}><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3" /></svg>;
-/** `star`: on someone's own page, where one tap says a task must happen. Elsewhere a lock shows that nobody else sees it. */
-export function TodoRow({ d, c, star = false, moved = false }: { d: Todo; c: Ctx; star?: boolean; moved?: boolean }) {
+/** How important a to-do is, in words. Normal needs none. */
+export const Rank = ({ d, c }: { d: Todo; c: Ctx }) => (d.prio && !d.on ? <em className={d.prio > 0 ? "rank high" : "rank"}>{c.t.prios[d.prio > 0 ? 0 : 2]}</em> : null);
+/** `own`: on someone's own page. Elsewhere a lock shows that nobody else sees it. */
+export function TodoRow({ d, c, own = false, moved = false }: { d: Todo; c: Ctx; own?: boolean; moved?: boolean }) {
   function tick() {
     if (!d.rep || d.on) return c.send([{ t: "todo", id: d.id, on: d.on ? null : c.today }]);
     const day = nextTime(d, c.today);
@@ -28,9 +30,8 @@ export function TodoRow({ d, c, star = false, moved = false }: { d: Todo; c: Ctx
   return (
     <li className={d.on ? "got" : ""}>
       <button className="tick" role="checkbox" aria-checked={!!d.on} onClick={tick}>
-        <span className="box" aria-hidden="true" /><span className="nm">{d.name}{small && <small>{small}</small>}</span>{d.mine && !star && <Lock label={c.t.onlyYou} />}{!d.on && d.time && d.remind != null && <Bell label={c.t.reminded} />}{d.time && <b>{d.time}</b>}
+        <span className="box" aria-hidden="true" /><span className="nm">{d.name}{" "}<Rank d={d} c={c} />{small && <small>{small}</small>}</span>{d.mine && !own && <Lock label={c.t.onlyYou} />}{!d.on && d.time && d.remind != null && <Bell label={c.t.reminded} />}{d.time && <b>{d.time}</b>}
       </button>
-      {star && !d.on && <button className="more star" aria-pressed={!!d.must} aria-label={`${c.t.must}: ${d.name}`} onClick={() => c.send([{ t: "todo", id: d.id, must: !d.must }])}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l2.600 5.500 6 .8-4.400 4.200 1.100 6-5.300-2.900L6.700 20l1.100-6L3.400 9.800l6-.8z" /></svg></button>}
       <More label={`${c.t.edit}: ${d.name}`} onClick={() => c.edit({ t: "todo", row: d })} />
     </li>
   );

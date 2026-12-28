@@ -36,7 +36,7 @@ const OPS: Op[] = [
   { t: "event", id: id(4), name: "Dentist", day: D, time: "16:00", mins: 45, who: "A" }, { t: "event", id: id(4), time: null, note: "bring card" }, { t: "event", id: id(5), name: "Swim", day: D, rep: "week", skip: ["2027-01-05"] }, { t: "event", id: id(6), name: "No day" }, { t: "event", id: id(5), until: "2030-01-01" }, { t: "event", id: id(5), until: null },
   { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true }, { t: "todo", id: id(21), name: "Bins", day: D, time: "07:00", rep: "week", remind: 0, who: "A" }, { t: "todo", id: id(21), remind: 10 },
   { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
-  { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "habit", id: id(30), name: "Read", day: D, mine: true }, { t: "mark", id: id(31), habit: id(30), day: D }, { t: "todo", id: id(32), name: "Gift", mine: true, must: true }, { t: "todo", id: id(33), name: "Was mine", mine: true }, { t: "todo", id: id(33), mine: false }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
+  { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "habit", id: id(30), name: "Read", day: D, mine: true }, { t: "mark", id: id(31), habit: id(30), day: D }, { t: "todo", id: id(32), name: "Gift", mine: true, prio: 1 }, { t: "todo", id: id(33), name: "Was mine", mine: true }, { t: "todo", id: id(33), mine: false }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
   { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "jar", id: id(18), due: "2027-08-01", kind: "trip" }, { t: "recipe", id: id(22), name: "Tacos", lines: "500 g mince\n2 tomatoes" }, { t: "meal", id: id(23), name: "Tacos", day: D, recipe: id(22) }, { t: "meal", id: id(23), shopped: true, list: [{ item: id(1), qty: "500 g", made: true }] }, { t: "recipe", id: id(22), list: [{ item: id(2), qty: "", made: false }] }, { t: "recipe", id: id(22), list: [] }, { t: "meal", id: id(24), name: "No day" }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
 ];
 test("the phone predicts the server, and sending twice changes nothing", async () => {
@@ -170,7 +170,7 @@ test("only a missed long run moves, only one day, and only when that is known to
 });
 test("Sunday evening sums up the week", () => {
   const s = (o: object) => ({ id: "1", goal: null, who: "Ann", time: null, kind: "easy", km: 5, mins: 0, note: "", on: null, felt: null, said: "", ran: null, by: "", ...o }) as Data["sessions"][number];
-  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, time: null, rep: "" as const, remind: null, who: "", on: "2027-01-06", mine: false, must: false, by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
+  const d = { events: [{ ...EV, day: "2027-01-11" }], todos: [{ id: "t", name: "x", day: null, time: null, rep: "" as const, remind: null, who: "", on: "2027-01-06", mine: false, prio: 0, by: "" }], sessions: [s({ day: "2027-01-05", on: "2027-01-05", ran: 5.2 }), s({ day: "2027-01-07" }), s({ day: "2027-01-17", kind: "long", km: 12 })] };
   assert.deepEqual(weekText(d, "2027-01-10", "Ann", ["Ann"], "en"), { title: "This week", body: "Ann: 5,2 of 10 km\n1 to-do done\nNext week:\nMon 09:00 Dentist\nSun Long run 12 km" });
   assert.equal(weekText({ events: [], todos: [], sessions: [] }, "2027-01-10", "Ann", ["Ann"], "af"), null);
 });
@@ -212,7 +212,7 @@ test("Claude can add a habit and tick it, once a day", async () => {
 });
 
 test("a to-do reminds once at its time, and a repeating one moves on", async () => {
-  const x = { id: "t", name: "Bins", day: "2027-01-04", time: "07:00", who: "", rep: "week" as const, remind: 10, on: null, mine: false, must: false, by: "" }, from = moment("2027-01-04", "00:30"), [j] = dueBetween([], from, from + 36 * 3_600_000, [x]);
+  const x = { id: "t", name: "Bins", day: "2027-01-04", time: "07:00", who: "", rep: "week" as const, remind: 10, on: null, mine: false, prio: 0, by: "" }, from = moment("2027-01-04", "00:30"), [j] = dueBetween([], from, from + 36 * 3_600_000, [x]);
   if (j.kind !== "todo") throw 0;
   assert.equal(new Date(j.due).toISOString(), "2027-01-04T04:50:00.000Z"); assert.deepEqual(eventText(x, j, "en", j.due), { title: "Bins", body: "In 10 minutes" });
   assert.ok(todoDue(j, x) && !todoDue(j, { ...x, on: "2027-01-04" }) && !todoDue(j, { ...x, day: "2027-01-11" }) && !todoDue(j, { ...x, remind: null }) && !todoDue(j, undefined));
@@ -285,6 +285,7 @@ test("private things reach nobody else, and nobody else can change them", async 
   const b = await readAll(q, ben), a = await readAll(q, ann); assert.deepEqual([names(b), names(a)], [["Bins", "Walk"], ["Bins", "Gift", "Read", "Walk"]]);
   assert.equal(/Gift|Read|u1/.test(JSON.stringify(b)) || JSON.stringify(b).includes(id(3)), false); assert.equal(JSON.stringify(a).includes("u1"), false); assert.ok(a.past.of[`h:${id(3)}`]);
   assert.deepEqual(a.todos.map((x) => [x.name, x.mine]), [["Gift", true], ["Bins", false]]);
+  await applyOps(q, [{ t: "todo", id: id(2), must: true } as unknown as Op], "Ann", "u1"); assert.equal((await readAll(q, ben)).todos[0].prio, 1); assert.equal(opsSchema.safeParse({ ops: [{ t: "todo", id: id(2), must: true }] }).success, true);   // an older page still open on a phone
   // Ben knows the ids and tries anyway
   await applyOps(q, [{ t: "todo", id: id(1), name: "Seen", mine: false }, { t: "todo", id: id(1), gone: true }, { t: "habit", id: id(3), mine: true }, { t: "mark", id: id(5), gone: true }, { t: "mark", id: id(7), habit: id(3), day: "2027-01-05" }, { t: "todo", id: id(2), mine: true }], "Ben", "u2");
   assert.deepEqual(names(await readAll(q, ann)), names(a)); assert.equal((await readAll(q, ann)).marks.length, 2); assert.deepEqual(names(await readAll(q, ben)), names(b));   // and he cannot hide what she shared
@@ -295,11 +296,12 @@ test("private things reach nobody else, and nobody else can change them", async 
   assert.equal(names(await readAll(q, { id: "u3", name: "" })).includes("Gift"), false);
 });
 test("a low day moves only what can wait, and more energy brings it back", () => {
-  const T = "2027-01-05", x = (n: number, o: object = {}) => ({ id: id(n), name: `t${n}`, day: T, time: null, who: "", rep: "" as const, remind: null, on: null, mine: true, must: false, by: "", ...o });
-  const all = [x(1, { must: true }), x(2), x(3), x(4, { time: "09:00" }), x(5, { mine: false }), x(6, { rep: "week" }), x(7, { day: "2027-01-03" }), x(8, { day: "2027-01-06" }), x(9, { day: null })], put = (l: typeof all, ops: Op[]) => ops.reduce((d, o) => applyOp(d, o, ""), { ...EMPTY, todos: l } as Data).todos as typeof all;
+  const T = "2027-01-05", x = (n: number, o: object = {}) => ({ id: id(n), name: `t${n}`, day: T, time: null, who: "", rep: "" as const, remind: null, on: null, mine: true, prio: 0, by: "", ...o });
+  const all = [x(1, { prio: 1 }), x(2), x(3), x(4, { time: "09:00" }), x(5, { mine: false }), x(6, { rep: "week" }), x(7, { day: "2027-01-03" }), x(8, { day: "2027-01-06" }), x(9, { day: null })], put = (l: typeof all, ops: Op[]) => ops.reduce((d, o) => applyOp(d, o, ""), { ...EMPTY, todos: l } as Data).todos as typeof all;
   const low = fit("low", all, [], T, null), after = put(all, low.ops); assert.deepEqual(low.ops.map((o) => o.id).sort(), [id(2), id(3), id(7)]); assert.ok(low.ops.every((o) => (o as { day: string }).day > "2027-01-06"));   // tomorrow has something already
   assert.equal(new Set(low.ops.map((o) => (o as { day: string }).day)).size, 3);
   assert.equal(fit("low", after, [], T, low.mood).ops.length, 0);
+  assert.deepEqual(fit("half", [x(1, { prio: -1 }), x(2), x(3), x(4)], [], T, null).ops.map((o) => o.id), [id(1)]);   // what can wait goes first
   const full = fit("full", after, [], T, low.mood); assert.deepEqual(put(after, full.ops).filter((d) => d.mine && d.day === T).length, 6); assert.deepEqual(full.mood.moved, {});
   const few = [x(1), x(2), x(3), x(4), x(5)]; assert.equal(fit("half", few, [], T, null).count, 2);
   const hand = after.map((d) => (d.id === id(2) ? { ...d, day: "2027-01-20" } : d)); assert.ok(!fit("full", hand, [], T, low.mood).ops.some((o) => o.id === id(2)));   // moved by hand stays there

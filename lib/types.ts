@@ -3,7 +3,7 @@ import type { Kind } from "./plan.ts";
 export type Item = { id: string; name: string; qty: string; cat: string; by: string; done: boolean };
 export type Rep = "" | "day" | "week" | "month" | "year";
 export type Event = { id: string; name: string; day: string; time: string | null; mins: number; who: string; rep: Rep; until: string | null; skip: string[]; note: string; remind: number | null; by: string };
-export type Todo = { id: string; name: string; day: string | null; time: string | null; who: string; rep: Rep; remind: number | null; on: string | null; mine: boolean; must: boolean; owner?: string; by: string };   // `mine`: only this person ever gets it. `owner` never leaves the server. `on` is the day it was done. A repeating one moves to its next day instead
+export type Todo = { id: string; name: string; day: string | null; time: string | null; who: string; rep: Rep; remind: number | null; on: string | null; mine: boolean; prio: number; owner?: string; by: string };   // `prio`: 1 important, 0 normal, -1 can wait. `mine`: only this person ever gets it. `owner` never leaves the server. `on` is the day it was done. A repeating one moves to its next day instead
 export type Goal = { id: string; who: string; name: string; day: string; km: number; by: string };
 export type Session = { id: string; goal: string | null; who: string; day: string; time: string | null; kind: Kind; km: number; mins: number; note: string; on: string | null; felt: number | null; said: string; ran: number | null; by: string };   // `ran` comes from the watch
 export type Habit = { id: string; name: string; who: string; day: string; mine: boolean; by: string };   // `day` is the first one
@@ -30,7 +30,7 @@ export const makes = (op: Op) => NEED[op.t].every((k) => (op as Record<string, u
 const BLANK = {
   item: { qty: "", cat: "other", done: false },
   event: { time: null, mins: 60, who: "", rep: "", until: null, skip: [], note: "", remind: null },
-  todo: { day: null, time: null, who: "", rep: "", remind: null, on: null, mine: false, must: false },
+  todo: { day: null, time: null, who: "", rep: "", remind: null, on: null, mine: false, prio: 0 },
   goal: { who: "", km: 0 },
   session: { goal: null, who: "", time: null, km: 0, mins: 0, note: "", on: null, felt: null, said: "", ran: null },
   habit: { who: "", mine: false }, mark: {}, jar: { due: null, kind: "other" }, put: {}, recipe: { lines: "", note: "", list: [] }, meal: { slot: "dinner", recipe: null, who: "", shopped: false, list: [] },

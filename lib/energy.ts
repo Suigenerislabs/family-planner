@@ -6,9 +6,10 @@ export type Level = "low" | "half" | "full";
 /** Kept on the phone. `moved` says which day each task went to, so that more energy brings it back. */
 export type Mood = { day: string; level: Level; moved: Record<string, string> };
 const HALF = 3;
+export const prio = (d: Todo) => d.prio ?? 0;   // a copy kept on a phone may be older
 
-export const mineToday = (todos: Todo[], today: string) => todos.filter((d) => d.mine && !d.on && d.day && d.day <= today).sort((a, b) => Number(b.must) - Number(a.must) || (a.time ?? "99").localeCompare(b.time ?? "99") || a.day!.localeCompare(b.day!));
-const fixed = (d: Todo) => d.must || !!d.time || !!d.rep;
+export const mineToday = (todos: Todo[], today: string) => todos.filter((d) => d.mine && !d.on && d.day && d.day <= today).sort((a, b) => prio(b) - prio(a) || (a.time ?? "99").localeCompare(b.time ?? "99") || a.day!.localeCompare(b.day!));
+const fixed = (d: Todo) => prio(d) > 0 || !!d.time || !!d.rep;
 
 export function fit(level: Level, todos: Todo[], events: Event[], today: string, was: Mood | null): { ops: Op[]; mood: Mood; count: number } {
   const before = was?.day === today ? was.moved : {}, back = todos.filter((d) => d.mine && !d.on && before[d.id] && d.day === before[d.id]);   // moved by hand since then: left alone

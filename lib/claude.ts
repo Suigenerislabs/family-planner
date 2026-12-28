@@ -20,10 +20,11 @@ const day = z.iso.date().describe("YYYY-MM-DD"), time = z.string().regex(/^([01]
 const name = z.string().trim().min(1).max(120), note = z.string().max(500), remind = z.number().int().min(0).max(10080).nullable().describe("Minutes before. null for no reminder. Default 30 for a timed event");
 const rep = z.enum(["day", "week", "month", "year"]), run = z.enum(["easy", "steady", "long", "strength", "cross", "walk"]), km = z.number().min(0).max(400), mins = z.number().int().min(5).max(1440);
 
+const rank = z.enum(["important", "normal", "can wait"]), RANK = { important: 1, normal: 0, "can wait": -1 } as const;
 export const addShape = z.object({
   shopping: z.array(z.object({ name: name.describe("One thing, such as \"Milk\""), qty: z.string().max(40).optional().describe("Such as \"2\" or \"1 kg\"") })).max(50).optional(),
   events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
-  todos: z.array(z.object({ name, day: day.optional(), time: time.optional().describe("When to be reminded"), who: who.optional(), repeat: rep.optional(), remind: remind.optional().describe("Minutes before `time`. Default 0, null for none"), private: z.boolean().optional().describe("Only the person asking can see it. Use it for something personal") })).max(30).optional(),
+  todos: z.array(z.object({ name, day: day.optional(), time: time.optional().describe("When to be reminded"), who: who.optional(), repeat: rep.optional(), remind: remind.optional().describe("Minutes before `time`. Default 0, null for none"), importance: rank.optional(), private: z.boolean().optional().describe("Only the person asking can see it. Use it for something personal") })).max(30).optional(),
   habits: z.array(z.object({ name, who: who.optional().describe("Only for a shared habit of one person, such as a child"), together: z.boolean().optional().describe("Kept by the family together. Without `who` or this, only the person asking sees the habit") })).max(10).optional().describe("A new habit to tick every day"),
   recipes: z.array(z.object({ name, ingredients: z.array(z.string().trim().min(1).max(120)).max(60).describe("One each, amount first: \"500 g mince\""), note: z.string().max(4000).optional().describe("Method or link") })).max(20).optional().describe("Meals the family can cook. Add before planning them. An existing name is updated"),
   meals: z.array(z.object({ name: name.describe("Same as a recipe's name where there is one"), day, slot: z.enum(["breakfast", "lunch", "dinner"]).optional(), who: who.optional() })).max(30).optional().describe("The meal plan. Default dinner"),
@@ -32,7 +33,7 @@ export const addShape = z.object({
 export const changeShape = z.object({
   changes: z.array(z.object({
     id: z.uuid().describe("From see_planner"), remove: z.boolean().optional(), done: z.boolean().optional().describe("Shopping, to-dos, training and habits. A habit is ticked for `day`, or today"),
-    name: name.optional(), day: day.optional(), time: time.nullable().optional(), mins: mins.optional(), who: z.string().max(40).optional(), note: note.optional(), qty: z.string().max(40).optional(), remind: remind.optional(), km: km.optional(), kind: run.optional(),
+    name: name.optional(), day: day.optional(), time: time.nullable().optional(), mins: mins.optional(), who: z.string().max(40).optional(), note: note.optional(), qty: z.string().max(40).optional(), remind: remind.optional(), km: km.optional(), kind: run.optional(), importance: rank.optional().describe("To-dos"),
     felt: z.number().int().min(1).max(5).optional().describe("Training: 1 easy to 5 too hard"),
   })).min(1).max(30),
 });
@@ -61,7 +62,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   }
   for (const x of a.todos ?? []) {
     if (twice(`t${x.name}`) || (d.todos.some((y) => !y.on && same(y.name, x.name)) && had(x.name))) continue;
-    ops.push({ t: "todo", id: id(), name: x.name, day: x.day ?? (x.time || x.repeat ? now : null), time: x.time ?? null, rep: x.repeat ?? "", remind: !x.time ? null : x.remind !== undefined ? x.remind : 0, who: person(x.who, people), mine: !!x.private });
+    ops.push({ t: "todo", id: id(), name: x.name, day: x.day ?? (x.time || x.repeat ? now : null), time: x.time ?? null, rep: x.repeat ?? "", remind: !x.time ? null : x.remind !== undefined ? x.remind : 0, who: person(x.who, people), mine: !!x.private, prio: RANK[x.importance ?? "normal"] });
   }
   for (const h of a.habits ?? []) {
     const w = person(h.who, people);
@@ -88,7 +89,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   return { ops, there };
 }
 
-const FITS = { recipe: ["name", "note"], meal: ["name", "day", "who"], item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "time", "remind", "who"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
+const FITS = { recipe: ["name", "note"], meal: ["name", "day", "who"], item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "time", "remind", "who", "importance"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
 export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string[], now: string): Op[] {
   return a.changes.flatMap(({ id, remove, done, ...set }): Op | Op[] => {
     const h = d.habits.find((x) => x.id === id);
@@ -107,7 +108,7 @@ export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string
     if (!asked.length) throw new Told("Say what to change. Nothing was changed.");
     const old = d.sessions.find((x) => x.id === id);
     if (old?.kind === "race") throw new Told("Race day is changed in the app, with its plan.");
-    const op = { t, id, ...set, ...(set.who !== undefined ? { who: person(set.who, people) } : {}), ...(set.km !== undefined ? { km: r1(set.km) } : {}), ...(set.time === null && t === "event" ? { remind: null } : {}) } as Record<string, unknown>;
+    const { importance, ...rest } = set, op = { t, id, ...rest, ...(importance ? { prio: RANK[importance] } : {}), ...(set.who !== undefined ? { who: person(set.who, people) } : {}), ...(set.km !== undefined ? { km: r1(set.km) } : {}), ...(set.time === null && t === "event" ? { remind: null } : {}) } as Record<string, unknown>;
     const task = d.todos.find((x) => x.id === id);
     if (task && set.time && set.remind === undefined && task.remind == null) op.remind = 0;
     if (task && set.time === null) op.remind = null;
@@ -123,7 +124,7 @@ export function seen(d: Data & { past: Past }, from: string, days: number, peopl
   return {
     today: now, people,
     calendar: range.map((day) => ({ day, events: onDay(d.events, day).map(({ skip, until, day: _, ...e }) => drop(e)), training: d.sessions.filter((s) => s.day === day).map(({ goal, day: _, ...s }) => drop({ ...s, felt: s.felt })) })).filter((x) => x.events.length || x.training.length),
-    todos: d.todos.filter((x) => !x.on).map(drop), shopping: d.items.filter((i) => !i.done).map(({ done, cat, ...i }) => ({ ...drop(i), aisle: cat })), races: d.goals.map((g) => ({ ...drop(g), daysToGo: gap(now, g.day) })),
+    todos: d.todos.filter((x) => !x.on).map(({ prio, ...x }) => drop({ ...x, importance: prio ? (prio > 0 ? "important" : "can wait") : "" })), shopping: d.items.filter((i) => !i.done).map(({ done, cat, ...i }) => ({ ...drop(i), aisle: cat })), races: d.goals.map((g) => ({ ...drop(g), daysToGo: gap(now, g.day) })),
     habits: d.habits.map((h) => { const days = kept(h.id, d, d.past), s = streak(days, now); return { id: h.id, name: h.name, who: h.mine ? "only you" : h.who || "together", doneToday: days.has(now), daysInRow: s.n, restDaysSaved: s.rest }; }),
     meals: d.meals.filter((m) => m.day >= from && m.day < plus(from, days)).sort((a, b) => a.day.localeCompare(b.day) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)).map((m) => ({ id: m.id, day: m.day, slot: m.slot, name: m.name, ...(m.who ? { who: m.who } : {}), onShoppingList: m.shopped })),
     recipes: d.recipes.map((r) => ({ id: r.id, name: r.name, ingredients: r.lines.split("\n").filter(Boolean).join(", ") })),

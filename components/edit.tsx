@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { CATS } from "@/lib/groceries";
 import type { Kind } from "@/lib/plan";
 import { plus } from "@/lib/days";
@@ -12,7 +12,9 @@ const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
 export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: Editing; close: () => void }) {
   const box = useRef<HTMLDialogElement>(null), [ask, setAsk] = useState(false), { row } = what;
-  const own = what.t === "todo" || what.t === "habit" ? what.row : null, [mine, setMine] = useState(!!own?.mine), self = people.includes(c.me) ? c.me : "";
+  const own = what.t === "todo" || what.t === "habit" ? what.row : null, [mine, setMine] = useState(!!own?.mine), self = people.includes(c.me) ? c.me : "", [prio, setPrio] = useState(what.t === "todo" ? what.row.prio ?? 0 : 0);
+  /** iPhones make a chosen date hard to clear, so there is a button for it. */
+  const noDate = (e: MouseEvent<HTMLButtonElement>) => { const f = e.currentTarget.form!; for (const k of ["day", "time", "rep"]) (f.elements.namedItem(k) as HTMLInputElement).value = ""; };
   useEffect(() => { box.current?.showModal(); }, []);
   const shut = () => box.current?.close();
   function save(e: FormEvent<HTMLFormElement>) {
@@ -26,7 +28,7 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
     if (!name) return;
     if (what.t === "habit") send([{ t: "habit", id, name, mine, who: mine ? self : people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
     else if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
-    else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, mine, who: mine ? self : people.length ? g("who") : what.row.who }]); }
+    else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, prio, mine, who: mine ? self : people.length ? g("who") : what.row.who }]); }
     else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
     shut();
   }
@@ -57,8 +59,10 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
         </>}
         {what.t === "item" && <><label>{t.qty}<input name="qty" defaultValue={what.row.qty} maxLength={40} /></label><label>{t.aisle}<select name="cat" defaultValue={what.row.cat}>{CATS.map((c) => <option key={c} value={c}>{t.cats[c]}</option>)}</select></label></>}
         {what.t === "todo" && <>
+          <fieldset><legend>{t.prio}</legend><div className="views three">{[1, 0, -1].map((n) => <button type="button" key={n} aria-pressed={n === prio} onClick={() => setPrio(n)}>{t.prios[1 - n]}</button>)}</div></fieldset>
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={what.row.day ?? ""} /></label><label>{t.time}<input type="time" name="time" defaultValue={what.row.time ?? ""} /></label></div>
           <div className="two">{remind(what.row.time ? what.row.remind : 0, t.atTime)}{repeat(what.row.rep ?? "")}</div>
+          <button type="button" className="link nodate" onClick={noDate}>{t.dateOff}</button>
           {sees}{!mine && who(what.row.who)}
         </>}
         {what.t === "habit" && <>{sees}{!mine && who(what.row.who, t.together)}{!what.fresh && <fieldset><legend>{t.last7}</legend><div className="wd">{Array.from({ length: 7 }, (_, i) => plus(c.today, i - 6)).map((d) => <button type="button" key={d} aria-label={word(d, c.lang, { weekday: "long", day: "numeric", month: "long" })} aria-pressed={c.marks.some((m) => m.habit === row.id && m.day === d)} onClick={() => send(flip(c, row.id, d))}>{word(d, c.lang, { weekday: "short" }).slice(0, 2)}</button>)}</div></fieldset>}</>}
