@@ -17,13 +17,13 @@ const say = (v: unknown, isError = false): Result => ({ content: [{ type: "text"
 class Told extends Error {}   // a message meant for Claude to read
 
 const day = z.iso.date().describe("YYYY-MM-DD"), time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe("24-hour HH:MM"), who = z.string().max(40).describe("First name, exactly as in `people`. Leave out for everyone");
-const name = z.string().trim().min(1).max(120), note = z.string().max(500), remind = z.number().int().min(0).max(10080).nullable().describe("Minutes before. null for no reminder. Default 30 for a timed event");
+const name = z.string().trim().min(1).max(120), note = z.string().max(500), place = z.string().trim().max(200).describe("Where it is, as one would search for it in Maps"), remind = z.number().int().min(0).max(10080).nullable().describe("Minutes before. null for no reminder. Default 30 for a timed event");
 const rep = z.enum(["day", "week", "month", "year"]), run = z.enum(["easy", "steady", "long", "strength", "cross", "walk"]), km = z.number().min(0).max(400), mins = z.number().int().min(5).max(1440);
 
 const rank = z.enum(["important", "normal", "can wait"]), RANK = { important: 1, normal: 0, "can wait": -1 } as const;
 export const addShape = z.object({
   shopping: z.array(z.object({ name: name.describe("One thing, such as \"Milk\""), qty: z.string().max(40).optional().describe("Such as \"2\" or \"1 kg\"") })).max(50).optional(),
-  events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
+  events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), place: place.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
   todos: z.array(z.object({ name, day: day.optional(), time: time.optional().describe("When to be reminded"), who: who.optional(), repeat: rep.optional(), remind: remind.optional().describe("Minutes before `time`. Default 0, null for none"), importance: rank.optional(), private: z.boolean().optional().describe("Only the person asking can see it. Use it for something personal") })).max(30).optional(),
   habits: z.array(z.object({ name, who: who.optional().describe("Only for a shared habit of one person, such as a child"), together: z.boolean().optional().describe("Kept by the family together. Without `who` or this, only the person asking sees the habit") })).max(10).optional().describe("A new habit to tick every day"),
   recipes: z.array(z.object({ name, ingredients: z.array(z.string().trim().min(1).max(120)).max(60).describe("One each, amount first: \"500 g mince\""), note: z.string().max(4000).optional().describe("Method or link") })).max(20).optional().describe("Meals the family can cook. Add before planning them. An existing name is updated"),
@@ -33,7 +33,7 @@ export const addShape = z.object({
 export const changeShape = z.object({
   changes: z.array(z.object({
     id: z.uuid().describe("From see_planner"), remove: z.boolean().optional(), done: z.boolean().optional().describe("Shopping, to-dos, training and habits. A habit is ticked for `day`, or today"),
-    name: name.optional(), day: day.optional(), time: time.nullable().optional(), mins: mins.optional(), who: z.string().max(40).optional(), note: note.optional(), qty: z.string().max(40).optional(), remind: remind.optional(), km: km.optional(), kind: run.optional(), importance: rank.optional().describe("To-dos"),
+    name: name.optional(), day: day.optional(), time: time.nullable().optional(), mins: mins.optional(), who: z.string().max(40).optional(), note: note.optional(), place: place.optional(), qty: z.string().max(40).optional(), remind: remind.optional(), km: km.optional(), kind: run.optional(), importance: rank.optional().describe("To-dos"),
     felt: z.number().int().min(1).max(5).optional().describe("Training: 1 easy to 5 too hard"),
   })).min(1).max(30),
 });
@@ -58,7 +58,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   }
   for (const e of a.events ?? []) {
     if (twice(`e${e.name}${e.day}${e.time}`) || (onDay(d.events, e.day).some((x) => same(x.name, e.name) && x.time === (e.time ?? null)) && had(e.name))) continue;
-    ops.push({ t: "event", id: id(), name: e.name, day: e.day, time: e.time ?? null, mins: e.mins ?? 60, who: person(e.who, people), rep: e.repeat ?? "", note: e.note ?? "", remind: !e.time ? null : e.remind !== undefined ? e.remind : e.repeat === "day" ? null : 30 });
+    ops.push({ t: "event", id: id(), name: e.name, day: e.day, time: e.time ?? null, mins: e.mins ?? 60, who: person(e.who, people), rep: e.repeat ?? "", note: e.note ?? "", place: e.place ?? "", remind: !e.time ? null : e.remind !== undefined ? e.remind : e.repeat === "day" ? null : 30 });
   }
   for (const x of a.todos ?? []) {
     if (twice(`t${x.name}`) || (d.todos.some((y) => !y.on && same(y.name, x.name)) && had(x.name))) continue;
@@ -89,7 +89,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   return { ops, there };
 }
 
-const FITS = { recipe: ["name", "note"], meal: ["name", "day", "who"], item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "remind"], todo: ["done", "name", "day", "time", "remind", "who", "importance"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
+const FITS = { recipe: ["name", "note"], meal: ["name", "day", "who"], item: ["done", "name", "qty"], event: ["name", "day", "time", "mins", "who", "note", "place", "remind"], todo: ["done", "name", "day", "time", "remind", "who", "importance"], session: ["done", "day", "time", "mins", "who", "note", "km", "kind", "felt"] } as const;
 export function toChange(a: z.infer<typeof changeShape>, d: Data, people: string[], now: string): Op[] {
   return a.changes.flatMap(({ id, remove, done, ...set }): Op | Op[] => {
     const h = d.habits.find((x) => x.id === id);

@@ -7,7 +7,7 @@ import { isFamily } from "../lib/family.ts";
 import { guessCat, parseLines } from "../lib/groceries.ts";
 import { quick } from "../lib/quick.ts";
 import { moment, today } from "../lib/clock.ts";
-import { dueBetween, eventText, isFor, morningText, stillDue, todoDue, weekText } from "../lib/remind.ts";
+import { dueBetween, eventText, isFor, morningText, oneOf, stillDue, todoDue, weekText } from "../lib/remind.ts";
 import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { guessKind, jarState } from "../lib/jars.ts";
@@ -21,7 +21,7 @@ import { nextTime, plus, todosOn } from "../lib/days.ts";
 import { asText, syncWatches, watchKeys } from "../lib/watch.ts";
 import { applyOps, canSee, helperMay, opsSchema, readAll, readList, type Query } from "../lib/store.ts";
 import { buildPlan } from "../lib/plan.ts";
-import { applyOp, EMPTY, type Data, type Event, type Op } from "../lib/types.ts";
+import { applyOp, EMPTY, type Data, type Event, type Op, type Todo } from "../lib/types.ts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 async function fresh(): Promise<Query> {
@@ -53,11 +53,18 @@ test("undo brings a deleted thing back whole", async () => {
   await applyOps(q, [{ t: "event", id: e.id, gone: true }], "B"); assert.equal((await readAll(q, ANN)).events.length, 1);
   await applyOps(q, [{ t: "event", ...rest, gone: false }], "B"); assert.deepEqual((await readAll(q, ANN)).events.find((x) => x.id === e.id), e);
 });
+test("an event can have a place", async () => {
+  const now = new Date(2026, 11, 27, 21, 0), at = (s: string) => { const r = quick(s, ["Ann"], now); return [r.kind, r.name, r.place, r.time].join("|"); };
+  for (const [a, b] of [["vaccines today 10am at Dischem Northridge", "event|Vaccines|Dischem Northridge|10:00"], ["vaccines at Dischem Northridge tue 10:00", "event|Vaccines|Dischem Northridge|10:00"], ["braai saturday @ the club", "event|Braai|The club|"], ["inentings môre 10:00 by Dischem", "event|Inentings|Dischem|10:00"], ["dinner 7pm at 12 Main Road", "event|Dinner|12 Main Road|19:00"], ["piano by ear fri 3pm", "event|Piano by ear||15:00"], ["braai Saturday at 6", "event|Braai||18:00"], ["call bank at home tue 4pm", "todo|Call bank at home||16:00"]]) assert.equal(at(a), b, a);
+  const q = await fresh(); await applyOps(q, [{ t: "event", id: id(1), name: "Vaccines", day: D, time: "10:00", place: "Dischem" }], "Ann"); const d = await readAll(q, ANN);
+  assert.equal(d.events[0].place, "Dischem"); assert.equal(morningText(d, D, "Ann", ["Ann"], "en")!.body, "10:00 Vaccines (Dischem)"); assert.match(eventText(d.events[0], { day: D }, "en", moment(D, "09:00")).body, /Dischem/);
+  assert.equal(newsText({ items: [], days: [{ name: "Vaccines", day: "2027-01-05", time: "10:00", place: "Dischem" }] }, "Ann", "en")[0].body, "Tue 5 Jan 10:00: Vaccines (Dischem)");
+});
 test("bad changes are refused", () => {
   for (const o of [{}, { t: "item", id: "1" }, { t: "x", id: id(1) }, { t: "event", id: id(1), day: "2027-02-30" }, { t: "event", id: id(1), time: "25:00" }, { t: "event", id: id(1), rep: "hour" }, { t: "todo", id: id(1), added_by: "z" }, { t: "item", id: id(1), name: "x".repeat(121) }, { t: "put", id: id(1), jar: id(2), amount: 0, day: D }, { t: "put", id: id(1), jar: id(2), amount: 1.5, day: D }]) assert.equal(opsSchema.safeParse({ ops: [o] }).success, false, JSON.stringify(o));
 });
 test("repeats land on the right days", () => {
-  const e = (o: Partial<Event>): Event[] => [{ id: "1", name: "x", day: "2027-01-31", time: null, mins: 60, who: "", rep: "", until: null, skip: [], note: "", remind: null, by: "", ...o }];
+  const e = (o: Partial<Event>): Event[] => [{ id: "1", name: "x", day: "2027-01-31", time: null, mins: 60, who: "", rep: "", until: null, skip: [], note: "", place: "", remind: null, by: "", ...o }];
   const on = (ev: Event[], d: string) => onDay(ev, d).length === 1;
   assert.ok(on(e({ rep: "month" }), "2027-02-28") && on(e({ rep: "month" }), "2027-03-31") && !on(e({ rep: "month" }), "2027-03-30"));
   assert.ok(on(e({ rep: "week" }), "2027-02-07") && !on(e({ rep: "week" }), "2027-02-08") && !on(e({ rep: "week" }), "2027-01-24"));
@@ -104,7 +111,7 @@ test("plans build up gently, ease off, and end on race day", () => {
   assert.equal(buildPlan({ ...base, longest: 5, weekly: 10, race: "2027-02-14" }).enough, false);
 });
 
-const EV: Event = { id: "e", name: "Dentist", day: "2027-01-05", time: "09:00", mins: 60, who: "", rep: "", until: null, skip: [], note: "bring card", remind: 30, by: "" };
+const EV: Event = { id: "e", name: "Dentist", day: "2027-01-05", time: "09:00", mins: 60, who: "", rep: "", until: null, skip: [], note: "bring card", place: "", remind: 30, by: "" };
 test("reminders are due at the right moment, and only while the event stands", () => {
   const from = moment("2027-01-05", "00:30"), to = from + 36 * 3_600_000, [j] = dueBetween([EV], from, to);
   assert.equal(new Date(j.due).toISOString(), "2027-01-05T06:30:00.000Z");
@@ -119,6 +126,9 @@ test("reminders are due at the right moment, and only while the event stands", (
   const day = { events: [EV, { ...EV, name: "Nap", rep: "day" as const }], todos: [], sessions: [] };
   assert.deepEqual(morningText(day, "2027-01-05", "Ann", ["Ann"], "af"), { title: "Vandag", body: "09:00 Dentist" });
   assert.equal(morningText(day, "2027-01-06", "Ann", ["Ann"], "en"), null);
+  const L = (name: string, o: object = {}) => ({ id: name, name, day: null, time: null, who: "", rep: "" as const, remind: null, on: null, mine: false, prio: 0, by: "", ...o }), list = [L("Gate", { prio: 1 }), L("Gutters"), L("Paint"), L("Lamp")], says = (todos: Todo[], d = "2027-01-06") => morningText({ events: [], sessions: [], todos }, d, "Ann", ["Ann", "Ben"], "en")?.body;
+  assert.match(says(list)!, /^4 things on the family list\. One for today: \w+$/); assert.equal(says([L("Gift", { mine: true })]), "Still on your own list: Gift"); assert.equal(says([L("Shed", { who: "Ben" })]), undefined);
+  const week = Array.from({ length: 6 }, (_, i) => oneOf(list, `2027-01-0${i + 1}`)!.name); assert.deepEqual([week.filter((x) => x === "Gate").length, new Set(week).size], [3, 4]); assert.equal(oneOf([], D), undefined);
 });
 test("the watch follows the plan and ticks off runs", async () => {
   const q = await fresh(), T = today(), calls: { path: string; method: string; body: any; auth: string }[] = [], real = globalThis.fetch; let runs: object[] = [], status = 200;

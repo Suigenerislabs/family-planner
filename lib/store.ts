@@ -14,7 +14,7 @@ export const opsSchema = z.object({
     z.strictObject({ t: z.literal("item"), id, name, gone, qty: text(40).optional(), cat: text(20).optional(), done: z.boolean().optional() }),
     z.strictObject({
       t: z.literal("event"), id, name, gone, day: day.optional(), time, mins: z.number().int().min(5).max(1440).optional(),
-      who: text(40).optional(), rep, until: day.nullable().optional(), skip: z.array(day).max(400).optional(), note: text(500).optional(), remind,
+      who: text(40).optional(), rep, until: day.nullable().optional(), skip: z.array(day).max(400).optional(), note: text(500).optional(), place: text(200).optional(), remind,
     }),
     z.strictObject({ t: z.literal("todo"), id, name, gone, day: day.nullable().optional(), time, rep, remind, who: text(40).optional(), on: day.nullable().optional(), mine: z.boolean().optional(), prio: z.number().int().min(-1).max(1).optional(), must: z.boolean().optional() }),
     z.strictObject({ t: z.literal("goal"), id, name, gone, day: day.optional(), who: text(40).optional(), km }),
@@ -34,7 +34,7 @@ export const opsSchema = z.object({
 // The only tables and columns a change can reach. Column names never come from the request.
 const TABLES = {
   item: { table: "items", cols: { name: "name", qty: "qty", cat: "cat" } },
-  event: { table: "events", cols: { name: "name", day: "day", time: "at", mins: "mins", who: "who", rep: "rep", until: "until", skip: "skip", note: "note", remind: "remind" } },
+  event: { table: "events", cols: { name: "name", day: "day", time: "at", mins: "mins", who: "who", rep: "rep", until: "until", skip: "skip", note: "note", place: "place", remind: "remind" } },
   todo: { table: "todos", cols: { name: "name", day: "day", time: "at", who: "who", rep: "rep", remind: "remind", on: "done_on", prio: "prio" } },
   goal: { table: "goals", cols: { name: "name", day: "day", who: "who", km: "km" } },
   session: { table: "sessions", cols: { goal: "goal", who: "who", day: "day", time: "at", kind: "kind", km: "km", mins: "mins", note: "note", on: "done_on", felt: "felt", said: "said" } },
@@ -63,7 +63,7 @@ export async function readAll(q: Query, me: Me | "everyone"): Promise<Data & Pic
   const v = await version(q);   // read first: a change that lands in between is simply fetched again
   const { rows: items } = await q("select id, name, qty, cat, added_by as by, done_at is not null as done from items where gone_at is null order by created_at, id limit 500");
   const { rows: often } = await q("select (array_agg(name order by created_at desc))[1] as name, (array_agg(cat order by created_at desc))[1] as cat from items group by lower(name) order by count(*) desc, max(created_at) desc limit 60");
-  const { rows: events } = await q(`select id, name, to_char(day, 'YYYY-MM-DD') as day, to_char(at, 'HH24:MI') as time, mins, who, rep, to_char(until, 'YYYY-MM-DD') as until, skip, note, remind, added_by as by
+  const { rows: events } = await q(`select id, name, to_char(day, 'YYYY-MM-DD') as day, to_char(at, 'HH24:MI') as time, mins, who, rep, to_char(until, 'YYYY-MM-DD') as until, skip, note, place, remind, added_by as by
     from events where gone_at is null and (day > current_date - 100 or (rep <> '' and (until is null or until > current_date - 100))) order by day, at nulls first, id limit 2000`);
   const { rows: todos } = await q(`select id, name, to_char(day, 'YYYY-MM-DD') as day, to_char(at, 'HH24:MI') as time, who, rep, remind, to_char(done_on, 'YYYY-MM-DD') as "on", owner <> '' as mine, prio${me === "everyone" ? ", owner" : ""}, added_by as by
     from todos where gone_at is null and (done_on is null or done_on > current_date - 7) and ${mine("owner")} order by created_at, id limit 500`, own);

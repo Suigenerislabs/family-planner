@@ -5,21 +5,21 @@ import { say, type Ctx } from "./planner";
 import { EventRow, km, SessionRow, TodoRow, tone } from "./rows";
 
 type View = "day" | "week" | "month";
-type Entry = { key: string; kind: "event" | "todo" | "run"; name: string; time: string | null; mins: number; who: string; done: boolean; open: () => void };
+type Entry = { key: string; kind: "event" | "todo" | "run"; name: string; time: string | null; mins: number; who: string; done: boolean; place?: string; open: () => void };
 type Part = Ctx & { day: string; pick: (d: string) => void };
 const HOUR = 52;
 
 /** Everything on one day as short entries: events, training and to-dos. */
 function entries(c: Ctx, d: string, daily = true): Entry[] {
   const all: Entry[] = [
-    ...onDay(c.events, d).filter((e) => daily || e.rep !== "day").map((e: Event): Entry => ({ key: e.id, kind: "event", name: e.name, time: e.time, mins: e.mins, who: e.who, done: false, open: () => c.edit({ t: "event", row: e, day: d }) })),
+    ...onDay(c.events, d).filter((e) => daily || e.rep !== "day").map((e: Event): Entry => ({ key: e.id, kind: "event", name: e.name, time: e.time, mins: e.mins, who: e.who, place: e.place, done: false, open: () => c.edit({ t: "event", row: e, day: d }) })),
     ...c.sessions.filter((s) => s.day === d).map((s: Session): Entry => ({ key: s.id, kind: "run", name: c.t.kindsRun[s.kind] + (s.km ? ` ${km(s.ran ?? s.km)} km` : ""), time: s.time, mins: s.mins || Math.max(30, Math.round(s.km * 7)), who: s.who, done: !!s.on, open: () => c.edit({ t: "session", row: s }) })),
     ...todosOn(c.todos, d).filter((x) => daily || x.rep !== "day" || x.day === d).map((x: Todo): Entry => ({ key: x.id, kind: "todo", name: x.name, time: x.time ?? null, mins: 30, who: x.who, done: !!x.on, open: () => c.edit({ t: "todo", row: x }) })),
   ];
   return all.sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
 }
-const fresh = (c: Ctx, day: string, time: string | null, who: string) => c.edit({ t: "event", fresh: true, day, row: { id: crypto.randomUUID(), name: "", day, time, mins: 60, who, rep: "", until: null, skip: [], note: "", remind: time ? 30 : null, by: "" } });
-const Line = ({ x, c }: { x: Entry; c: Ctx }) => <button className={`ent ${x.done ? "done" : ""}`} onClick={x.open}><i className={`${tone(c.people, x.who)} ${x.kind}`} aria-hidden="true" />{x.time && <time>{x.time}</time>}<span>{x.name}</span></button>;
+const fresh = (c: Ctx, day: string, time: string | null, who: string) => c.edit({ t: "event", fresh: true, day, row: { id: crypto.randomUUID(), name: "", day, time, mins: 60, who, rep: "", until: null, skip: [], note: "", place: "", remind: time ? 30 : null, by: "" } });
+const Line = ({ x, c }: { x: Entry; c: Ctx }) => <button className={`ent ${x.done ? "done" : ""}`} onClick={x.open}><i className={`${tone(c.people, x.who)} ${x.kind}`} aria-hidden="true" />{x.time && <time>{x.time}</time>}<span>{x.name}{x.place && <small>{x.place}</small>}</span></button>;
 const Plus = ({ label, onClick }: { label: string; onClick: () => void }) => <button className="plus" aria-label={label} onClick={onClick}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>;
 
 function Month({ day, pick, ...c }: Part) {
@@ -80,7 +80,7 @@ function Day({ day, pick, whose, ...c }: Part & { whose: string }) {
       {rest.length > 0 && <div className="list" style={{ marginTop: 10 }}>{rest.map((x) => <Line key={x.kind + x.key} x={x} c={c} />)}</div>}
       <div className="hours">
         {Array.from({ length: to - from }, (_, i) => from + i).map((h) => <button key={h} style={{ height: HOUR }} aria-label={t.addOn(`${clock(h * 60)}`)} onClick={() => fresh(c, day, clock(h * 60), whose)}>{clock(h * 60)}</button>)}
-        {timed.map((b) => <button key={b.x.kind + b.x.key} className={`blk ${tone(c.people, b.x.who)} ${b.x.kind} ${b.x.done ? "done" : ""}`} onClick={b.x.open} style={{ top: y(b.from), height: y(b.to) - y(b.from), left: `calc(50px + (100% - 50px) * ${b.col / b.of})`, width: `calc((100% - 50px) / ${b.of})` }}>{b.x.name}{b.to - b.from >= 45 && <small>{[b.x.time, b.x.who].filter(Boolean).join(", ")}</small>}</button>)}
+        {timed.map((b) => <button key={b.x.kind + b.x.key} className={`blk ${tone(c.people, b.x.who)} ${b.x.kind} ${b.x.done ? "done" : ""}`} onClick={b.x.open} style={{ top: y(b.from), height: y(b.to) - y(b.from), left: `calc(50px + (100% - 50px) * ${b.col / b.of})`, width: `calc((100% - 50px) / ${b.of})` }}>{b.x.name}{b.to - b.from >= 45 && <small>{[b.x.time, b.x.place, b.x.who].filter(Boolean).join(", ")}</small>}</button>)}
         {day === today && c.now >= from * 60 && c.now <= to * 60 && <hr style={{ top: y(c.now) }} />}
       </div>
     </>

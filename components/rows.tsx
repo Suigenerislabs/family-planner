@@ -6,20 +6,22 @@ export const tone = (people: string[], who: string) => `p${who ? (people.indexOf
 const More = ({ label, onClick }: { label: string; onClick: () => void }) => <button className="more" onClick={onClick} aria-label={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg></button>;
 export { More };
 
+/** Opens the place in Maps. */
+export const Pin = ({ place, c }: { place: string; c: Ctx }) => <a className="more pin" href={`https://maps.apple.com/?q=${encodeURIComponent(place)}`} target="_blank" rel="noreferrer noopener" aria-label={`${c.t.openMap}: ${place}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21z" /><circle cx="12" cy="9.500" r="2.300" /></svg></a>;
 export function EventRow({ e, day, c }: { e: Event; day: string; c: Ctx }) {
   return (
     <li><button className="ev" onClick={() => c.edit({ t: "event", row: e, day })}>
       <span className={`dot ${tone(c.people, e.who)}`} aria-hidden="true" />
       <span className="at">{e.time ? <>{e.time}<small>{ends(e)}</small></> : c.t.allDay}</span>
-      <span className="nm">{e.name}{(e.who || e.note) && <small>{[e.who, e.note].filter(Boolean).join(". ")}</small>}</span>
-    </button></li>
+      <span className="nm">{e.name}{(e.who || e.note || e.place) && <small>{[e.place, e.who, e.note].filter(Boolean).join(". ")}</small>}</span>
+    </button>{e.place && <Pin place={e.place} c={c} />}</li>
   );
 }
 export const Bell = ({ label }: { label: string }) => <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={label}><path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 22h4" /></svg>;
-const Lock = ({ label }: { label: string }) => <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={label}><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3" /></svg>;
+export const Lock = ({ label }: { label: string }) => <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={label}><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3" /></svg>;
 /** How important a to-do is, in words. Normal needs none. */
 export const Rank = ({ d, c }: { d: Todo; c: Ctx }) => (d.prio && !d.on ? <em className={d.prio > 0 ? "rank high" : "rank"}>{c.t.prios[d.prio > 0 ? 0 : 2]}</em> : null);
-/** `own`: on someone's own page. Elsewhere a lock shows that nobody else sees it. */
+/** `own`: under a heading that says whose it is. Elsewhere a lock shows that nobody else sees it. */
 export function TodoRow({ d, c, own = false, moved = false }: { d: Todo; c: Ctx; own?: boolean; moved?: boolean }) {
   function tick() {
     if (!d.rep || d.on) return c.send([{ t: "todo", id: d.id, on: d.on ? null : c.today }]);

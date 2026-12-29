@@ -12,7 +12,7 @@ const LONG = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 
 export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: Editing; close: () => void }) {
   const box = useRef<HTMLDialogElement>(null), [ask, setAsk] = useState(false), { row } = what;
-  const own = what.t === "todo" || what.t === "habit" ? what.row : null, [mine, setMine] = useState(!!own?.mine), self = people.includes(c.me) ? c.me : "", [prio, setPrio] = useState(what.t === "todo" ? what.row.prio ?? 0 : 0);
+  const own = what.t === "todo" || what.t === "habit" ? what.row : null, [mine, setMine] = useState(!!own?.mine), self = people.includes(c.me) ? c.me : "", [place, setPlace] = useState(what.t === "event" ? what.row.place ?? "" : ""), [prio, setPrio] = useState(what.t === "todo" ? what.row.prio ?? 0 : 0);
   /** iPhones make a chosen date hard to clear, so there is a button for it. */
   const noDate = (e: MouseEvent<HTMLButtonElement>) => { const f = e.currentTarget.form!; for (const k of ["day", "time", "rep"]) (f.elements.namedItem(k) as HTMLInputElement).value = ""; };
   useEffect(() => { box.current?.showModal(); }, []);
@@ -29,7 +29,7 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
     if (what.t === "habit") send([{ t: "habit", id, name, mine, who: mine ? self : people.length ? g("who") : what.row.who, ...(what.fresh ? { day: what.row.day } : {}) }]);
     else if (what.t === "item") send([{ t: "item", id, name, qty: g("qty"), cat: g("cat") }]);
     else if (what.t === "todo") { const time = g("time").slice(0, 5) || null, rep = g("rep") as Rep; send([{ t: "todo", id, name, day: g("day") || (time || rep ? c.today : null), time, rep, remind: time && g("remind") ? +g("remind") : null, prio, mine, who: mine ? self : people.length ? g("who") : what.row.who }]); }
-    else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), ...(moved ? { skip: [] } : {}) }]); }
+    else { const time = g("time").slice(0, 5) || null, moved = g("day") !== what.row.day; send([{ t: "event", id, name, day: g("day"), time, mins: +g("mins"), remind: g("remind") && time ? +g("remind") : null, rep: g("rep") as Rep, who: g("who"), note: g("note"), place, ...(moved ? { skip: [] } : {}) }]); }
     shut();
   }
   function remove() {
@@ -70,6 +70,9 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
           <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={e.day} required /></label><label>{t.time}<input type="time" name="time" defaultValue={e.time ?? ""} /></label></div>
           <div className="two"><label>{t.long}<select name="mins" defaultValue={e.mins}>{[...new Set([...LONG, e.mins])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{t.mins(m)}</option>)}</select></label>{repeat(e.rep)}</div>
           {remind(e.time ? e.remind : 30)}
+          <label>{t.place}<input value={place} onChange={(x) => setPlace(x.target.value)} list="places" maxLength={200} autoComplete="off" placeholder={t.placeHint} /></label>
+          <datalist id="places">{[...new Set(c.events.map((x) => x.place).filter(Boolean))].map((x) => <option key={x} value={x} />)}</datalist>
+          {place.trim() && <a className="link golink" href={`https://maps.apple.com/?q=${encodeURIComponent(place.trim())}`} target="_blank" rel="noreferrer noopener">{t.openMap}</a>}
           {who(e.who)}<label>{t.note}<input name="note" defaultValue={e.note} maxLength={500} /></label>
         </>}
         <button className="main">{t.save}</button>

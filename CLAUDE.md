@@ -16,9 +16,11 @@ Private app for one couple and their household, used mostly on iPhones from the 
 - News: when someone adds to the shopping list or calendar, `lib/news.ts` notes it in the same transaction and a queue job tells the others after 30 quiet seconds, in one message. Ticks, changes, undo and the nightly housekeeping are not news.
 - By itself: `lib/auto.ts` is the nightly housekeeping (old ticks, usual shopping, a missed long run). It must be safe to run twice, and never guess about training.
 - Claude: `/mcp` offers three tools from `lib/claude.ts`, behind the same family list. They make the same ops as the phones and go through `lib/save.ts`.
+- Lists: Today shows two standing lists (`components/lists.tsx`), the family's and one's own, each with its own Add button that needs only a name. The 06:30 message names one undated thing a day.
 - Habits: `lib/habits.ts` counts the days. Ticks older than 60 days travel as one short string per habit (`past`), so the phone never downloads a year of rows.
 - To-dos: they need no day, and have an importance (`prio`: 1, 0, -1), a time, a reminder and a repeat. Ticking a repeating one moves it to its next day (`nextTime` in `lib/days.ts`) instead of closing it.
 - Calendar: day, week and month all read `entries` in `components/calendar.tsx`, which joins events, training and to-dos. On a wide screen the week becomes seven columns.
+- Places: an event may have a `place`, typed ("vaccines 10am at Dischem") or filled in. It opens in Apple Maps, and stands in reminders and messages.
 - Meals: `lib/meals.ts` turns a week of meals into one list and fills empty evenings with what was eaten longest ago. Every planned meal has a recipe with its ingredients, one on each line.
 - Recipes: a link or copied text fills one in (`lib/recipe.ts`, no AI). `lib/page.ts` fetches the page and refuses private addresses. Instagram and the like do not share theirs, so the text is pasted.
 - Ingredients both ways: `list` on a meal or recipe holds what it put on the shopping list. `putOn` and `takeOff` in `lib/meals.ts` use it, so taking off never removes what another meal needs, what was there before, or what is bought.

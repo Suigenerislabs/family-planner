@@ -84,3 +84,7 @@ div.d{padding-top:2px}.ent.none{color:var(--act);font-weight:600}.ent small{line
 .rank{display:inline-block;font-style:normal;font-size:14px;font-weight:600;line-height:1.5;padding:0 8px;margin-left:8px;border-radius:6px;background:var(--field);color:var(--mute);vertical-align:2px}.rank.high{background:#f58220;color:#10291d}.guess div+div{margin-top:4px}.nodate{justify-self:start}
 .guess .sees{margin:6px 0 0;color:var(--mute)}dialog .views{margin-top:4px;grid-template-columns:1fr 1fr}dialog .views.three{grid-template-columns:repeat(3,1fr)}
 @media(max-width:350px){nav a{font-size:12.5px}}
+/* The standing lists on Today */
+.todos h2 b{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:23px;font-weight:700}h2 .addto{display:inline-flex;align-items:center;gap:6px;background:var(--act);color:var(--on);border-radius:10px;padding:0 16px 0 11px;font-size:17px}.addto svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}.guess .pair{grid-template-columns:1fr 1fr}.addedlist{margin:0;overflow-wrap:anywhere}.addedlist:empty{display:none}
+.pin{display:grid;place-items:center;flex:none;min-height:44px}.more.pin svg{stroke:var(--act);stroke-width:2.2;stroke-linejoin:round}
+.line{display:flex;gap:8px;margin-top:-10px}

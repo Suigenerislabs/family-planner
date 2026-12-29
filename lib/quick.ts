@@ -4,7 +4,7 @@ import { guessCat } from "./groceries.ts";
 import type { Rep } from "./types.ts";
 
 export type Kind = "event" | "todo" | "item";
-export type Quick = { kind: Kind; name: string; day: string | null; time: string | null; mins: number; rep: Rep; who: string; dated: boolean };   // dated: a day was typed, not assumed
+export type Quick = { kind: Kind; name: string; day: string | null; time: string | null; mins: number; rep: Rep; who: string; dated: boolean; place: string; whole: string };   // dated: a day was typed, not assumed. whole: the name with its place still in it
 
 const DAY = ["sun(?:day)?|sondag", "mon(?:day)?|maandag", "tue(?:s|sday)?|dinsdag", "wed(?:nesday)?|woensdag", "thu(?:r|rs|rsday)?|donderdag", "fri(?:day)?|vrydag", "sat(?:urday)?|saterdag"];
 const MONTH = ["jan(?:uary|uarie)?", "feb(?:ruary|ruarie)?", "mar(?:ch)?|maart|mrt", "apr(?:il)?", "may|mei", "june?|junie", "july?|julie", "aug(?:ust|ustus)?", "sept?(?:ember)?", "o[ck]t(?:ober)?", "nov(?:ember)?", "de[cs](?:ember)?"];
@@ -73,5 +73,8 @@ export function quick(raw: string, people: string[] = [], now = new Date()): Qui
   const kind: Kind = task && (told || time || rep) ? "todo" : time || rep ? "event" : day ? (DOING.test(name) || buying ? "todo" : "event") : buying || (name && name.split(/,/).every((p) => p.trim() && p.trim().split(" ").length <= 4 && !DOING.test(p.trim()) && guessCat(p) !== "other")) ? "item" : "todo";
   if (kind === "item") name = name.replace(BUY, "");
   if (!name) name = raw.trim();
-  return { kind, name: (name[0]?.toUpperCase() ?? "") + name.slice(1, 120), day, time, mins, rep, who, dated };
+  const up = (x: string) => (x[0]?.toUpperCase() ?? "") + x.slice(1, 120), whole = up(name);
+  // "vaccines at Dischem", "braai @ the club", "inentings by Dischem". English "by" is seldom a place, so it needs a capital letter.
+  const put = kind === "event" ? name.match(/^(.*?\S)\s+(?:(?:at|@)\s*(?=\p{L}|\d+\s+\p{L})|by\s+(?=(?:die\s+)?\p{Lu}))(.{2,})$/u) : null;
+  return { kind, name: put ? up(put[1]) : whole, day, time, mins, rep, who, dated, place: put ? up(put[2].trim()) : "", whole };
 }

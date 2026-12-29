@@ -39,7 +39,7 @@ export const say = (s: string, lang: Lang, o: Intl.DateTimeFormatOptions) => dat
 export function Planner() {
   const { state, data, waiting, problem, stranger, send } = useFamily();
   const [lang, setLang] = useState<Lang>("en"), [chosen, setTab] = useState<Tab>("today"), [clock, setClock] = useState<Date | null>(null);
-  const [text, setText] = useState(""), [pick, setPick] = useState<Kind | null>(null), [on, setOn] = useState<number | null>(null), [rank, setRank] = useState<number | null>(null), [day, setDay] = useState(""), [editing, setEditing] = useState<Editing | null>(null), [mood, setMood] = useState<Mood | null>(null);
+  const [text, setText] = useState(""), [pick, setPick] = useState<Kind | null>(null), [on, setOn] = useState<number | null>(null), [rank, setRank] = useState<number | null>(null), [own, setOwn] = useState<boolean | null>(null), [day, setDay] = useState(""), [editing, setEditing] = useState<Editing | null>(null), [mood, setMood] = useState<Mood | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null), timer = useRef(0);
   const helper = !!state?.helper, tab: Tab = helper ? "shop" : chosen;   // a helper only ever sees the list
   const t = words[lang];
@@ -79,7 +79,8 @@ export function Planner() {
   }
   const when = guess?.dated ? guess.day! : tab === "cal" && day ? day : guess?.day ?? today;   // on the calendar, no day typed means the day being looked at
   const loose = !!guess && !guess.dated && !guess.time && !guess.rep, due = !loose ? when : on === null ? null : plus(today, on), prio = rank ?? (/!\s*$/.test(text) ? 1 : 0);   // a to-do needs no day
-  const clear = () => { setPick(null); setOn(null); setRank(null); };
+  const clear = () => { setPick(null); setOn(null); setRank(null); setOwn(null); };
+  const mine = own ?? tab === "mine";
   const supper = tab === "meals" && guess ? slotOf(guess.name) : null, evening = day && day >= today ? day : today;
   const mealDay = guess?.dated ? guess.day! : Array.from({ length: 14 }, (_, i) => plus(monday(evening) > today ? monday(evening) : today, i)).find((d) => !data.meals.some((m) => m.day === d && m.slot === (supper?.slot ?? "dinner"))) ?? today;
   function cook(name: string) {
@@ -93,9 +94,9 @@ export function Planner() {
     if (supper) { cook(supper.name); return setText(""); }
     if (kind === "item") buy(guess?.kind === "item" ? guess.name : text.replace(/^(buy|get|koop|kry)\s+/i, ""));
     else if (guess) {
-      const id = crypto.randomUUID(), { time, mins, rep } = guess, plain = text.trim().replace(/\s*!+$/, ""), name = guess.kind === "item" ? plain[0]?.toUpperCase() + plain.slice(1) || guess.name : guess.name, self = tab === "mine" && people.includes(me) ? me : "", who = guess.who || self;
-      if (kind === "event") send([{ t: "event", id, name, day: when, time, mins, rep, who, remind: time && rep !== "day" ? 30 : null }]);
-      else send([{ t: "todo", id, name, day: due, time, rep, remind: time ? 0 : null, who, prio, mine: tab === "mine" }]);
+      const id = crypto.randomUUID(), { time, mins, rep } = guess, plain = text.trim().replace(/\s*!+$/, ""), name = guess.kind === "item" ? plain[0]?.toUpperCase() + plain.slice(1) || guess.name : kind === "event" ? guess.name : guess.whole, self = (kind === "todo" ? mine : tab === "mine") && people.includes(me) ? me : "", who = guess.who || self;
+      if (kind === "event") send([{ t: "event", id, name, day: when, time, mins, rep, who, place: guess.place, remind: time && rep !== "day" ? 30 : null }]);
+      else send([{ t: "todo", id, name, day: due, time, rep, remind: time ? 0 : null, who, prio, mine }]);
     }
     setText(""); clear();
   }
@@ -125,11 +126,12 @@ export function Planner() {
         {supper && <div className="guess"><p><b>{supper.name}</b><span>{say(mealDay, lang, { weekday: "short", day: "numeric", month: "short" })}</span><span>{t.slots[supper.slot]}</span>{guess?.who && <span>{guess.who}</span>}</p></div>}
         {ideas.length > 0 && <div className="chips">{ideas.map((r) => <button key={r.id} onClick={() => { cook(r.name); setText(""); }}>{r.name}</button>)}</div>}
         {guess && !supper && <div className="guess">
-          <p><b>{guess.kind === "item" && kind !== "item" ? text.trim().replace(/\s*!+$/, "") : guess.name}</b>{kind !== "item" && [kind === "event" ? when : due].filter(Boolean).map((d) => <span key="d">{say(d!, lang, { weekday: "short", day: "numeric", month: "short" })}</span>)}{kind !== "item" && (guess.time || kind === "event") && <span>{guess.time ?? t.allDay}</span>}{kind !== "item" && guess.rep && <span>{t.reps[guess.rep]}</span>}{kind !== "item" && guess.who && <span>{guess.who}</span>}</p>
+          <p><b>{guess.kind === "item" && kind !== "item" ? text.trim().replace(/\s*!+$/, "") : kind === "event" ? guess.name : guess.whole}</b>{kind !== "item" && [kind === "event" ? when : due].filter(Boolean).map((d) => <span key="d">{say(d!, lang, { weekday: "short", day: "numeric", month: "short" })}</span>)}{kind !== "item" && (guess.time || kind === "event") && <span>{guess.time ?? t.allDay}</span>}{kind !== "item" && guess.rep && <span>{t.reps[guess.rep]}</span>}{kind === "event" && guess.place && <span>{guess.place}</span>}{kind !== "item" && guess.who && <span>{guess.who}</span>}</p>
           <div>{(["event", "todo", "item"] as const).map((k) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setPick(k)}>{t.kinds[k]}</button>)}</div>
           {kind === "todo" && loose && <div role="group" aria-label={t.day}>{([null, 0, 1] as const).map((n) => <button key={String(n)} type="button" aria-pressed={n === on} onClick={() => setOn(n)}>{n === null ? t.noDate : n ? t.tomorrow : t.tabs.today}</button>)}</div>}
           {kind === "todo" && <div role="group" aria-label={t.prio}>{[1, 0, -1].map((n) => <button key={n} type="button" aria-pressed={n === prio} onClick={() => setRank(n)}>{t.prios[1 - n]}</button>)}</div>}
-          {tab === "mine" && <p className="sees">{kind === "todo" ? t.onlyYouSee : t.bothSee}</p>}
+          {kind === "todo" && <div className="pair" role="group" aria-label={t.whichList}>{[false, true].map((v) => <button key={String(v)} type="button" aria-pressed={v === mine} onClick={() => setOwn(v)}>{v ? t.onlyYou : t.family}</button>)}</div>}
+          {tab === "mine" && kind !== "todo" && <p className="sees">{t.bothSee}</p>}
         </div>}
         {chips.length > 0 && <div className="chips" aria-label={t.often}>{chips.map((c) => <button key={c.name} onClick={() => { buy(c.name); setText(""); }}>{c.name}</button>)}</div>}
         <form onSubmit={submit}><input value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) clear(); }} placeholder={tab === "shop" ? t.add : tab === "meals" ? t.mealType : tab === "mine" ? t.mineType : t.any} aria-label={tab === "shop" ? t.add : tab === "meals" ? t.mealType : tab === "mine" ? t.mineType : t.any} enterKeyHint="done" autoComplete="off" maxLength={tab === "shop" ? 2000 : 300} /><button className="main">{t.addB}</button></form>
