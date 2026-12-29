@@ -1,6 +1,5 @@
 // Everything that happens after an answer has gone out, or at a later time.
 import "server-only";
-import { send } from "@vercel/queue";
 import * as webpush from "web-push";
 import { tidy } from "./auto.ts";
 import { moment, today } from "./clock.ts";
@@ -8,6 +7,7 @@ import { db } from "./db.ts";
 import { date, plus } from "./days.ts";
 import { dueBetween, eventText, isFor, jobKey, morningText, stillDue, todoDue, weekText, type Job } from "./remind.ts";
 import { newsText, putBack, QUIET, takeNews } from "./news.ts";
+import { queue } from "./queue.ts";
 import { canSee, readAll, type Query } from "./store.ts";
 import { syncWatches, watchKeys } from "./watch.ts";
 import type { Lang } from "./words.ts";
@@ -21,7 +21,7 @@ async function later(jobs: Job[]) {
   for (const j of jobs) {
     const wait = Math.max(0, Math.round((j.due - Date.now()) / 1000));
     if (wait > 6.5 * 86400) continue;
-    await send(TOPIC, j, { delaySeconds: wait, retentionSeconds: Math.min(604_800, wait + 7200), idempotencyKey: jobKey(j) });
+    await queue.send(TOPIC, j, { delaySeconds: wait, retentionSeconds: Math.min(604_800, wait + 7200), idempotencyKey: jobKey(j) });
   }
 }
 /** The next day and a half of reminders. A nightly job repeats this, and starts the job for the nights after. */
@@ -38,8 +38,8 @@ export async function wake() {
   const t = today();
   if (kicked === t) return;
   kicked = t;
-  const { rows } = await q("insert into sent (key) values ($1) on conflict do nothing returning key", [`plan-${t}`]);
-  if (rows.length) try { await plan(); } catch (e) { kicked = ""; await q("delete from sent where key = $1", [`plan-${t}`]); throw e; }
+  const { rows } = await q("insert into sent (key) values ($1) on conflict do nothing returning key", [`live-${t}`]);
+  if (rows.length) try { await plan(); } catch (e) { kicked = ""; await q("delete from sent where key = $1", [`live-${t}`]); throw e; }
 }
 
 async function night(): Promise<boolean> {
@@ -79,14 +79,14 @@ export async function notify(p: Phone, msg: { title: string; body: string; url: 
     await webpush.sendNotification({ endpoint: p.endpoint, keys: p.keys }, JSON.stringify(msg), { TTL: 3600, urgency: "high", timeout: 10_000, vapidDetails: { subject: host ? `https://${host}` : "https://example.com", ...k } });
   } catch (e) {
     const code = (e as { statusCode?: number }).statusCode;
-    if (code === 404 || code === 410) await q("delete from phones where endpoint = $1", [p.endpoint]);   // the phone turned them off
+    if (code === 404 || code === 410) await q("delete from devices where endpoint = $1", [p.endpoint]);   // the phone turned them off
     else throw e;
   }
 }
 async function news(j: Job & { kind: "news" }) {
   const n = await takeNews(q, j.by);
   if (!n) return;   // still busy adding, and a later job follows, or someone was told already
-  const phones = (await q("select endpoint, user_id, name, lang, keys from phones")).rows as (Phone & { user_id: string })[];
+  const phones = (await q("select endpoint, user_id, name, lang, keys from devices")).rows as (Phone & { user_id: string })[];
   let failed: unknown;
   for (const p of phones) {
     if (n.user ? p.user_id === n.user : p.name === j.by) continue;   // not to the one who added it
@@ -103,7 +103,7 @@ export async function run(j: Job) {
   if (j.kind === "news") return news(j);
   if (j.kind === "tick") { await watches(true); if (await night()) await watches(true); await plan(); await q("delete from sent where at < now() - interval '14 days'"); await q("delete from news where at < now() - interval '14 days'"); return; }
   if (Date.now() - j.due > 2 * HOUR) return;
-  const all = await readAll(q, "everyone"), phones = (await q("select endpoint, user_id, name, lang, keys from phones")).rows as Phone[], names = phones.map((p) => p.name);
+  const all = await readAll(q, "everyone"), phones = (await q("select endpoint, user_id, name, lang, keys from devices")).rows as Phone[], names = phones.map((p) => p.name);
   const event = j.kind === "event" ? all.events.find((e) => e.id === j.id) : undefined, todo = j.kind === "todo" ? all.todos.find((x) => x.id === j.id) : undefined, thing = event ?? todo;
   if ((j.kind === "event" && !stillDue(j, event)) || (j.kind === "todo" && !todoDue(j, todo))) return;
   let failed: unknown;

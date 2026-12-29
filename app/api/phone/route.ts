@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const b = add.safeParse(await req.json().catch(() => null));
   if (!b.success) return no(400);
   const { endpoint, lang, keys } = b.data, t = words[lang];
-  await db().query("insert into phones (endpoint, user_id, name, lang, keys) values ($1, $2, $3, $4, $5) on conflict (endpoint) do update set user_id = $2, name = $3, lang = $4, keys = $5", [endpoint, me.id, me.name, lang, JSON.stringify(keys)]);
+  await db().query("insert into devices (endpoint, user_id, name, lang, keys) values ($1, $2, $3, $4, $5) on conflict (endpoint) do update set user_id = $2, name = $3, lang = $4, keys = $5", [endpoint, me.id, me.name, lang, JSON.stringify(keys)]);
   try { await notify({ endpoint, lang, name: me.name, keys }, { title: t.remindOn, body: t.remindOnMore, url: "/", tag: "hello" }); } catch { return no(502); }
   await wake().catch((e) => console.error("wake", (e as Error).message));
   return no(200);
@@ -33,6 +33,6 @@ export async function DELETE(req: Request) {
   if (!me?.ok) return no(me ? 403 : 401);
   const b = z.strictObject({ endpoint }).safeParse(await req.json().catch(() => null));
   if (!b.success) return no(400);
-  await db().query("delete from phones where endpoint = $1 and user_id = $2", [b.data.endpoint, me.id]);
+  await db().query("delete from devices where endpoint = $1 and user_id = $2", [b.data.endpoint, me.id]);
   return no(200);
 }
