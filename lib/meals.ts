@@ -7,7 +7,7 @@ export type Need = { name: string; qty: string; cat: string; have: boolean };   
 const CUPBOARD = /^(salt|sout|pepper|peper|salt and pepper|sout en peper|oil|olie|olive oil|olyfolie|water)$/i;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-const PREP = "(?:chopped|diced|sliced|minced|grated|peeled|crushed|melted|softened|beaten|drained|rinsed|halved|quartered|cubed|shredded|deseeded|trimmed|washed|toasted|divided|cooked|thawed|gekap|gesny|gerasper|geskil|gesmelt|fyngemaak|gedreineer)", HOW = "(?:finely|roughly|freshly|thinly|coarsely|fyn|grof|dun|vars)";
+const PREP = "(?:separated|chopped|diced|sliced|minced|grated|peeled|crushed|melted|softened|beaten|drained|rinsed|halved|quartered|cubed|shredded|deseeded|trimmed|washed|toasted|divided|cooked|thawed|gekap|gesny|gerasper|geskil|gesmelt|fyngemaak|gedreineer)", HOW = "(?:finely|roughly|freshly|thinly|coarsely|fyn|grof|dun|vars)";
 const LATER = new RegExp(`,\\s*(?:${HOW}\\s+)?(?:${PREP}|to taste|to serve|for |optional|at room|plus extra|cut |na smaak|vir |opsioneel|in ).*$`, "i"), END = new RegExp(`\\s+(?:${HOW}\\s+)?${PREP}(?:\\s+(?:and|en)\\s+(?:${HOW}\\s+)?${PREP})?$`, "i"), START = new RegExp(`\\b${HOW}\\s+${PREP}\\s+`, "i");
 const PARTS: Record<string, number> = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 0.33, "⅔": 0.67, "⅛": 0.125 };
 const LONG: [RegExp, string][] = [[/\b(?:grams?|gram|gr)\b/i, "g"], [/\b(?:kilograms?|kilos?)\b/i, "kg"], [/\b(?:millilit(?:re|er)s?|milliliter)\b/i, "ml"], [/\b(?:lit(?:re|er)s?)\b/i, "l"], [/\btablespoons?\b/i, "tbsp"], [/\bteaspoons?\b/i, "tsp"], [/\bounces?\b/i, "oz"], [/\bpounds?\b/i, "lb"]];
@@ -17,7 +17,7 @@ function plain(line: string): string {
   let s = line.replace(/^[\s\-–•*·▢□●▪]+/u, "").replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
   if (/:$/.test(s)) return "";   // "For the sauce:"
   s = s.replace(/^(\d+)?\s*([½¼¾⅓⅔⅛])/, (_, n, f) => num(+(n ?? 0) + PARTS[f])).replace(/^(?:(\d+)\s+)?(\d+)\/(\d+)(?=\s)/, (_, n, a, b) => num(+(n ?? 0) + a / b));
-  s = s.replace(/^(\d+(?:[.,]\d+)?)\s*(?:-|–|to|tot)\s*(\d+(?:[.,]\d+)?)(?=\s|[a-z])/i, "$2").replace(/^(?:an?|'n)\s+(?:(?:small|large|big|good|klein|groot)\s+)?(?:pinch|handful|splash|dash|drizzle|knippie|handvol|skeut)\s+(?:of\s+)?/i, "");
+  s = s.replace(/^(\d+(?:[.,]\d+)?)\s*(?:-|–|to|tot)\s*(\d+(?:[.,]\d+)?)(?=\s|[a-z])/i, "$2").replace(/^(?:an?|'n)\s+(?=(?:cups?|koppie|tin|blik|can|packet|pakkie|bunch|bottle|clove|slice|sny)\s)/i, "1 ").replace(/^(\d\S*\s+(?:cups?|koppies?|tins?|cans?|packets?|bunch(?:es)?|bottles?|cloves?|slices?))\s+of\s+/i, "$1 ").replace(/^(?:(?:an?|'n)\s+)?(?:(?:small|large|big|good|klein|groot)\s+)?(?:pinch|handful|splash|dash|drizzle|knippie|handvol|skeut)\s+(?:of\s+)?/i, "");
   if (/^\d/.test(s)) for (const [r, u] of LONG) s = s.replace(r, u);
   return s.replace(LATER, "").replace(START, "").replace(END, "").replace(/\s+(?:to taste|na smaak|to serve|for serving|om voor te sit)$/i, "").replace(/,(?!\d)/g, " ").replace(/\s+/g, " ").trim();
 }
