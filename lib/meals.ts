@@ -1,4 +1,5 @@
 // Planning meals, and turning a week of them into one shopping list.
+import { plus } from "./days.ts";
 import { guessCat, parseLines } from "./groceries.ts";
 import { applyOp, type Data, type Item, type Listed, type Meal, type Op, type Recipe, type Slot } from "./types.ts";
 
@@ -72,7 +73,7 @@ export const recipeOf = (m: Pick<Meal, "recipe" | "name">, recipes: Recipe[]) =>
 
 export function toBuy(meals: Meal[], recipes: Recipe[], items: Item[], often: { name: string; cat: string }[] = [], made: Set<string> = new Set()): Need[] {
   const all = new Map<string, { name: string; qty: string[] }>();
-  for (const m of meals) for (const i of ingredients(recipeOf(m, recipes)?.lines ?? "")) { const k = i.name.toLowerCase(), was = all.get(k); if (was) was.qty.push(i.qty); else all.set(k, { name: i.name, qty: [i.qty] }); }
+  for (const m of meals) if (!m.leftover) for (const i of ingredients(recipeOf(m, recipes)?.lines ?? "")) { const k = i.name.toLowerCase(), was = all.get(k); if (was) was.qty.push(i.qty); else all.set(k, { name: i.name, qty: [i.qty] }); }
   return [...all.values()].map(({ name, qty }) => ({ name, qty: addUp(qty), cat: qty.some((x) => /\b(tins?|cans?|blik|blikkies?|blikke)$/i.test(x)) ? "pantry" : guessCat(name, often), have: CUPBOARD.test(name) || items.some((i) => !i.done && same(i.name, name) && !made.has(i.id)) }));
 }
 
@@ -121,6 +122,11 @@ export function handOver(recipe: Recipe | undefined, meal: string, items: Item[]
   const list = onList(recipe?.list, items);
   return recipe && list.length ? [{ t: "meal", id: meal, list, shopped: true }, { t: "recipe", id: recipe.id, list: [] }] : [];
 }
+/** The dinners of the evening before, to eat again at lunch. */
+export const dayBefore = (day: string, meals: Meal[]) => (day ? meals.filter((m) => m.slot === "dinner" && m.day === plus(day, -1)) : []);
+export const again = (day: string, meals: Meal[]): Op[] => dayBefore(day, meals).map((m) => ({ t: "meal", id: crypto.randomUUID(), name: m.name, day, slot: "lunch", recipe: m.recipe, who: m.who, leftover: true }));
+/** The lunches that are left over from this dinner. They follow it when it changes. */
+export const eatenAgain = (m: Meal, meals: Meal[]) => (m.slot === "dinner" ? meals.filter((x) => x.leftover && x.day === plus(m.day, 1) && same(x.name, m.name)) : []);
 export const after = (d: Data, ops: Op[]) => ops.reduce((x, o) => applyOp(x, o, ""), d);
 /** Picks a dinner for each empty evening: what was eaten longest ago comes first, and nothing twice in a week while there is a choice. */
 export function fill(days: string[], meals: Meal[], recipes: Recipe[]): { day: string; recipe: Recipe }[] {

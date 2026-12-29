@@ -14,7 +14,7 @@ export type Jar = { id: string; name: string; goal: number; due: string | null; 
 export type Listed = { item: string; qty: string; made: boolean };
 export type Recipe = { id: string; name: string; lines: string; steps: string; serves: number | null; note: string; list: Listed[]; by: string };   // one ingredient, and one step, on each line. The note is the link
 export type Slot = "breakfast" | "lunch" | "dinner";
-export type Meal = { id: string; name: string; day: string; slot: Slot; recipe: string | null; who: string; shopped: boolean; list: Listed[]; by: string };
+export type Meal = { id: string; name: string; day: string; slot: Slot; recipe: string | null; who: string; shopped: boolean; leftover: boolean; list: Listed[]; by: string };   // leftover: cooked the day before, so nothing to buy
 export type Put = { id: string; jar: string; amount: number; day: string; by: string };
 export type Past = { from: string; of: Record<string, string> };
 export type Often = { name: string; cat: string };
@@ -33,7 +33,7 @@ const BLANK = {
   todo: { day: null, time: null, who: "", rep: "", remind: null, on: null, mine: false, prio: 0 },
   goal: { who: "", km: 0 },
   session: { goal: null, who: "", time: null, km: 0, mins: 0, note: "", on: null, felt: null, said: "", ran: null },
-  habit: { who: "", mine: false }, mark: {}, jar: { due: null, kind: "other" }, put: {}, recipe: { lines: "", steps: "", serves: null, note: "", list: [] }, meal: { slot: "dinner", recipe: null, who: "", shopped: false, list: [] },
+  habit: { who: "", mine: false }, mark: {}, jar: { due: null, kind: "other" }, put: {}, recipe: { lines: "", steps: "", serves: null, note: "", list: [] }, meal: { slot: "dinner", recipe: null, who: "", shopped: false, leftover: false, list: [] },
 };
 const WHERE = { item: "items", event: "events", todo: "todos", goal: "goals", session: "sessions", habit: "habits", mark: "marks", jar: "jars", put: "puts", recipe: "recipes", meal: "meals" } as const;
 export const EMPTY: Data = { items: [], events: [], todos: [], goals: [], sessions: [], habits: [], marks: [], jars: [], puts: [], recipes: [], meals: [] };

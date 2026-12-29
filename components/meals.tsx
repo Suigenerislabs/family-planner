@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { minutes, monday, onDay, plus } from "@/lib/days";
-import { after, fill, handOver, ingredients, madeBy, onList, portion, putOn, recipeOf, SLOTS, takeOff, toBuy, type Need, type Row } from "@/lib/meals";
+import { again, dayBefore, eatenAgain, after, fill, handOver, ingredients, madeBy, onList, portion, putOn, recipeOf, SLOTS, takeOff, toBuy, type Need, type Row } from "@/lib/meals";
 import { dataUrl, small } from "@/lib/photo";
 import { fromText, type Found } from "@/lib/recipe";
 import { STARTERS } from "@/lib/starters";
@@ -26,9 +26,17 @@ function list(rows: (Row & { name: string; lines: string })[], before: Op[], c: 
   c.send([...before, ...ops]); c.say(count ? c.t.mealAdded(count) : c.t.mealAlready, count ? () => c.send(undo) : undefined);
 }
 
+/** One tap plans the dinner of the evening before for lunch. Gone once that day has a lunch. */
+function Again({ day, c, done }: { day: string; c: Ctx; done?: () => void }) {
+  const { t, meals, send } = c, was = dayBefore(day, meals), name = was.map((m) => m.name).join(", ");
+  if (!day || meals.some((m) => m.day === day && m.slot === "lunch")) return null;
+  return <button type="button" className="link again" disabled={!was.length} onClick={() => { const ops = again(day, meals); send(ops); c.say(t.mealLeftOk(name), () => send(ops.map((o): Op => ({ t: "meal", id: o.id, gone: true })))); done?.(); }}>{was.length ? t.mealLeft(name) : t.mealLeftNone}</button>;
+}
+
 /** A meal and what goes into it, in one place. The ingredients are kept for next time under the meal's name. */
 function MealSheet({ row, fresh, c, close, find }: { row: Meal; fresh?: boolean; c: Ctx; close: () => void; find: (text: string) => void }) {
-  const { t, recipes, send } = c, was = recipeOf(row, recipes), [name, setName] = useState(row.name), [lines, setLines] = useState(was?.lines ?? ""), typed = useRef(false);
+  const { t, recipes, send } = c, was = recipeOf(row, recipes), [name, setName] = useState(row.name), [lines, setLines] = useState(was?.lines ?? ""), typed = useRef(false), [day, setDay] = useState(row.day);
+  const left = row.leftover && same(row.name, name), kids = fresh ? [] : eatenAgain(row, c.meals);
   const known = recipes.find((r) => same(r.name, name));
   const isLink = (v: string) => /https?:\/\/\S{6,}/.test(v);   // someone pastes a recipe where the name goes
   function rename(v: string) { if (isLink(v)) return find(v); setName(v); const r = recipes.find((x) => same(x.name, v)); if (r && !typed.current) setLines(r.lines); }
@@ -37,24 +45,25 @@ function MealSheet({ row, fresh, c, close, find }: { row: Meal; fresh?: boolean;
     const id = known?.id ?? crypto.randomUUID(), text = lines.trim(), called = known?.name ?? n[0].toUpperCase() + n.slice(1);
     const ops: Op[] = !known ? [{ t: "recipe", id, name: called, lines: text }] : known.lines.trim() !== text ? [{ t: "recipe", id, lines: text }] : [];
     const other = !fresh && (id !== row.recipe || !!ops.length), had = other && onList(c.meals.find((m) => m.id === row.id)?.list, c.items).length > 0;   // the list still has the old ingredients
-    ops.push({ t: "meal", id: row.id, name: called, day: String(f.get("day")), slot: f.get("slot") as Slot, who: String(f.get("who") ?? row.who), recipe: id, ...(other ? { shopped: false } : {}) }, ...(fresh ? handOver(known, row.id, c.items) : []));
+    ops.push({ t: "meal", id: row.id, name: called, day, slot: f.get("slot") as Slot, who: String(f.get("who") ?? row.who), recipe: id, ...(other ? { shopped: false } : {}), ...(row.leftover && !left ? { leftover: false } : {}) }, ...kids.map((k): Op => ({ t: "meal", id: k.id, name: called, day: plus(day, 1), recipe: id })), ...(fresh ? handOver(known, row.id, c.items) : []));
     if (had) { const all = [...takeOff([{ t: "meal", id: row.id }], c).ops, ...ops]; send([...all, ...putOn([{ t: "meal", id: row.id, name: called, lines: text }], after(c, all), c.often).ops]); c.say(t.mealSwap); }
     else if (asked(e) && !ops.some((o) => o.t === "meal" && o.list)) list([{ t: "meal", id: row.id, name: called, lines: text }], ops, c);
     else send(ops);
   }
   function remove() {
     const { by, ...m } = c.meals.find((x) => x.id === row.id) ?? row, off = takeOff([{ t: "meal", id: row.id }], c);
-    send([...off.ops, { t: "meal", id: row.id, gone: true }]); c.say(off.count ? t.mealGone(row.name, off.count) : t.removed(row.name), () => send([{ t: "meal", ...m, gone: false }, ...off.undo]));
+    send([...off.ops, { t: "meal", id: row.id, gone: true }, ...kids.map((k): Op => ({ t: "meal", id: k.id, gone: true }))]); c.say(off.count ? t.mealGone(row.name, off.count) : t.removed(row.name), () => send([{ t: "meal", ...m, gone: false }, ...kids.map(({ by, ...k }): Op => ({ t: "meal", ...k, gone: false })), ...off.undo]));
   }
   return (
     <Sheet submit={save} close={close}>{(shut) => <>
+      {fresh && <Again day={day} c={c} done={shut} />}
       <label>{t.mealWhat}<input value={name} onChange={(e) => rename(e.target.value)} list="ours" maxLength={120} required autoComplete="off" /></label>
       <datalist id="ours">{recipes.map((r) => <option key={r.id} value={r.name} />)}</datalist>
-      <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={row.day} required /></label><label>{t.mealSlot}<select name="slot" defaultValue={row.slot}>{SLOTS.map((s) => <option key={s} value={s}>{t.slots[s]}</option>)}</select></label></div>
+      <div className="two"><label>{t.day}<input type="date" name="day" value={day} onChange={(e) => setDay(e.target.value)} required /></label><label>{t.mealSlot}<select name="slot" defaultValue={row.slot}>{SLOTS.map((s) => <option key={s} value={s}>{t.slots[s]}</option>)}</select></label></div>
       {c.people.length > 0 && <label>{t.who}<select name="who" defaultValue={row.who}><option value="">{t.all}</option>{c.people.map((p) => <option key={p}>{p}</option>)}</select></label>}
-      <label>{t.mealLines}<textarea value={lines} onChange={(e) => { if (isLink(e.target.value)) return find(e.target.value); typed.current = true; setLines(e.target.value); }} rows={6} maxLength={4000} placeholder={t.mealHint} /></label>
+      {left ? <p className="mute">{t.mealLeftInfo}</p> : <label>{t.mealLines}<textarea value={lines} onChange={(e) => { if (isLink(e.target.value)) return find(e.target.value); typed.current = true; setLines(e.target.value); }} rows={6} maxLength={4000} placeholder={t.mealHint} /></label>}
       <button className="main">{t.save}</button>
-      {lines.trim() && <ListButton rows={[{ t: "meal", id: row.id }]} c={c} done={shut} />}
+      {!left && lines.trim() && <ListButton rows={[{ t: "meal", id: row.id }]} c={c} done={shut} />}
       {!fresh && <button type="button" className="off" onClick={() => { remove(); shut(); }}>{t.del}</button>}
       <button type="button" className="plain" onClick={shut}>{t.close}</button>
     </>}</Sheet>
@@ -135,7 +144,7 @@ function View({ recipe: r, meal, c, close, plan, change }: { recipe: Recipe; mea
   const { t } = c, url = link(r.note), extra = r.note.replace(url ?? "", "").trim(), [people, setPeople] = useState(r.serves ?? 0), times = r.serves ? people / r.serves : 1, [done, setDone] = useState<Set<string>>(new Set());
   const lines = r.lines.split("\n").filter((l) => l.trim()), steps = (r.steps ?? "").split("\n").filter((l) => l.trim()), head = (l: string) => /:$/.test(l.trim()), parts = lines.map((l) => (head(l) ? null : portion(l, times)));
   const flip = (k: string) => setDone((s) => { const x = new Set(s); if (!x.delete(k)) x.add(k); return x; });
-  const ahead = meal ? [meal] : c.meals.filter((m) => m.day >= c.today && recipeOf(m, c.recipes)?.id === r.id).sort((a, b) => a.day.localeCompare(b.day));
+  const ahead = meal ? [meal] : c.meals.filter((m) => m.day >= c.today && !m.leftover && recipeOf(m, c.recipes)?.id === r.id).sort((a, b) => a.day.localeCompare(b.day));
   const rows: Row[] = [...ahead.map((m): Row => ({ t: "meal", id: m.id })), { t: "recipe", id: r.id }], next = ahead.find((m) => !m.shopped) ?? (meal && ahead[0]);   // a planned meal keeps its own ingredients, so that they are never added twice
   const put = () => list([{ ...(next ? { t: "meal" as const, id: next.id } : { t: "recipe" as const, id: r.id }), name: r.name, lines: lines.map((l, i) => { const p = parts[i]; return p ? `${p.qty} ${p.rest}`.trim() : l; }).join("\n") }], [], c);
   let nr = 0;
@@ -174,8 +183,8 @@ function ShopSheet({ meals, c, close }: { meals: Meal[]; c: Ctx; close: () => vo
 
 export function Meals({ day, pick, found, clear, ...c }: Ctx & { day: string; pick: (d: string) => void; found: string; clear: () => void }) {
   const { t, lang, today, meals, recipes, send } = c, [open, setOpen] = useState<Open>(null), start = monday(day), days = Array.from({ length: 7 }, (_, i) => plus(start, i)), ahead = days.filter((d) => d >= today);
-  const week = meals.filter((m) => m.day >= start && m.day <= days[6]), shop = week.filter((m) => m.day >= today && !m.shopped), empty = ahead.filter((d) => !week.some((m) => m.day === d && m.slot === "dinner"));
-  const blank = (d: string, slot: Slot = "dinner"): Meal => ({ id: crypto.randomUUID(), name: "", day: d, slot, recipe: null, who: "", shopped: false, list: [], by: "" });
+  const week = meals.filter((m) => m.day >= start && m.day <= days[6]), shop = week.filter((m) => m.day >= today && !m.shopped && !m.leftover), empty = ahead.filter((d) => !week.some((m) => m.day === d && m.slot === "dinner"));
+  const blank = (d: string, slot: Slot = "dinner"): Meal => ({ id: crypto.randomUUID(), name: "", day: d, slot, recipe: null, who: "", shopped: false, leftover: false, list: [], by: "" });
   const last = (r: Recipe) => meals.filter((m) => m.day < today && recipeOf(m, recipes)?.id === r.id).map((m) => m.day).sort().at(-1);
   function plan() {
     const ids: string[] = [], ops = fill(ahead, meals, recipes).flatMap(({ day, recipe }): Op[] => { const id = crypto.randomUUID(); ids.push(id); return [{ t: "meal", id, name: recipe.name, day, slot: "dinner", recipe: recipe.id }]; });
@@ -199,7 +208,7 @@ export function Meals({ day, pick, found, clear, ...c }: Ctx & { day: string; pi
           <div key={d} className={d === today ? "now" : d < today ? "past" : ""}>
             <div className="d">{say(d, lang, { weekday: "short" }).replace(".", "")}<b>{+d.slice(8)}</b></div>
             <div className="list">
-              {rows.map((m) => <button key={m.id} className="ent" onClick={() => setOpen({ kind: "meal", row: m })}><i className={tone(c.people, m.who)} aria-hidden="true" /><span>{m.name}{(m.slot !== "dinner" || m.who) && <small>{[m.slot !== "dinner" ? t.slots[m.slot] : "", m.who].filter(Boolean).join(", ")}</small>}</span>{m.shopped && <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={t.mealShopped}><path d="M4 9h16l-2 11H6zM8 9l4-6 4 6" /></svg>}</button>)}
+              {rows.map((m) => <button key={m.id} className="ent" onClick={() => setOpen({ kind: "meal", row: m })}><i className={tone(c.people, m.who)} aria-hidden="true" /><span>{m.name}{(m.slot !== "dinner" || m.who) && <small>{[m.slot !== "dinner" ? t.slots[m.slot] : "", m.leftover ? t.mealLeftTag : "", m.who].filter(Boolean).join(", ")}</small>}</span>{m.shopped && <svg className="wrist" viewBox="0 0 24 24" role="img" aria-label={t.mealShopped}><path d="M4 9h16l-2 11H6zM8 9l4-6 4 6" /></svg>}</button>)}
               {!rows.some((m) => m.slot === "dinner") && (d < today ? <p>–</p> : <button className="ent none" onClick={() => setOpen({ kind: "meal", row: blank(d), fresh: true })}>{t.mealPick}</button>)}
               {late.length > 0 && <small>{late.map((e) => `${e.name} ${e.time}`).join(", ")}</small>}
             </div>
@@ -229,5 +238,5 @@ export function Meals({ day, pick, found, clear, ...c }: Ctx & { day: string; pi
 export function Tonight(c: Ctx) {
   const { t } = c, on = c.meals.filter((m) => m.day === c.today).sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot)), none = !on.some((m) => m.slot === "dinner"), [open, setOpen] = useState<string | null>(null), meal = on.find((m) => m.id === open), recipe = meal && recipeOf(meal, c.recipes);
   if (!c.recipes.length && !on.length) return null;
-  return <section><h2>{t.mealToday}<button onClick={() => c.go("meals")}>{none ? t.mealPlan : t.mealSee}</button></h2>{on.length ? <ul>{on.map((m) => <li key={m.id}><button className="ev" disabled={!recipeOf(m, c.recipes)} onClick={() => setOpen(m.id)}><span className="nm">{m.name}<small>{[t.slots[m.slot], m.who].filter(Boolean).join(", ")}</small></span></button></li>)}</ul> : <p className="mute">{t.mealNone}</p>}{meal && recipe && <View recipe={recipe} meal={meal} c={c} close={() => setOpen(null)} />}</section>;
+  return <section><h2>{t.mealToday}<button onClick={() => c.go("meals")}>{none ? t.mealPlan : t.mealSee}</button></h2>{on.length ? <ul>{on.map((m) => <li key={m.id}><button className="ev" disabled={!recipeOf(m, c.recipes)} onClick={() => setOpen(m.id)}><span className="nm">{m.name}<small>{[t.slots[m.slot], m.leftover ? t.mealLeftTag : "", m.who].filter(Boolean).join(", ")}</small></span></button></li>)}</ul> : <p className="mute">{t.mealNone}</p>}{new Date().getHours() < 15 && <Again day={c.today} c={c} />}{meal && recipe && <View recipe={recipe} meal={meal.leftover ? undefined : meal} c={c} close={() => setOpen(null)} />}</section>;
 }
