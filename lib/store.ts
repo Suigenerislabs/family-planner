@@ -25,7 +25,7 @@ export const opsSchema = z.object({
     z.strictObject({ t: z.literal("habit"), id, name, gone, who: text(40).optional(), day: day.optional(), mine: z.boolean().optional() }),
     z.strictObject({ t: z.literal("mark"), id, gone, habit: z.uuid().optional(), day: day.optional() }),
     z.strictObject({ t: z.literal("jar"), id, name, gone, goal: z.number().int().min(1).max(1e8).optional(), due: day.nullable().optional(), kind: z.enum(["trip", "home", "car", "child", "rainy", "other"]).optional() }),
-    z.strictObject({ t: z.literal("recipe"), id, name, gone, lines: text(4000).optional(), note: text(4000).optional(), list }),
+    z.strictObject({ t: z.literal("recipe"), id, name, gone, lines: text(4000).optional(), steps: text(8000).optional(), serves: z.number().int().min(1).max(100).nullable().optional(), note: text(4000).optional(), list }),
     z.strictObject({ t: z.literal("meal"), id, name, gone, day: day.optional(), slot: z.enum(["breakfast", "lunch", "dinner"]).optional(), recipe: z.uuid().nullable().optional(), who: text(40).optional(), shopped: z.boolean().optional(), list }),
     z.strictObject({ t: z.literal("put"), id, gone, jar: z.uuid().optional(), amount: z.number().int().min(-1e8).max(1e8).refine((n) => n !== 0).optional(), day: day.optional() }),
   ])).min(1).max(100),
@@ -41,7 +41,7 @@ const TABLES = {
   habit: { table: "habits", cols: { name: "name", who: "who", day: "day" } },
   mark: { table: "marks", cols: { habit: "habit", day: "day" } },
   jar: { table: "jars", cols: { name: "name", goal: "goal", due: "due", kind: "kind" } },
-  recipe: { table: "recipes", cols: { name: "name", lines: "lines", note: "note", list: "list" } },
+  recipe: { table: "recipes", cols: { name: "name", lines: "lines", steps: "steps", serves: "serves", note: "note", list: "list" } },
   meal: { table: "meals", cols: { name: "name", day: "day", slot: "slot", recipe: "recipe", who: "who", shopped: "shopped", list: "list" } },
   put: { table: "puts", cols: { jar: "jar", amount: "amount", day: "day" } },
 } as const;
@@ -74,7 +74,7 @@ export async function readAll(q: Query, me: Me | "everyone"): Promise<Data & Pic
   const { rows: marks } = await q(`select id, habit, to_char(day, 'YYYY-MM-DD') as day, added_by as by from marks where gone_at is null and day >= current_date - 60 and ${marked} order by day, id limit 4000`, own);
   const { rows: jars } = await q("select id, name, goal, to_char(due, 'YYYY-MM-DD') as due, kind, added_by as by from jars where gone_at is null order by created_at, id limit 20");
   const { rows: puts } = await q("select p.id, p.jar, p.amount, to_char(p.day, 'YYYY-MM-DD') as day, p.added_by as by from puts p where p.gone_at is null order by p.day, p.created_at, p.id limit 5000");
-  const { rows: recipes } = await q("select id, name, lines, note, list, added_by as by from recipes where gone_at is null order by created_at, id limit 400");
+  const { rows: recipes } = await q("select id, name, lines, steps, serves, note, list, added_by as by from recipes where gone_at is null order by created_at, id limit 400");
   const { rows: meals } = await q("select id, name, to_char(day, 'YYYY-MM-DD') as day, slot, recipe, who, shopped, list, added_by as by from meals where gone_at is null and day > current_date - 60 order by day, created_at, id limit 1000");
   // Older days travel as one short string each, so a year of ticks stays small.
   const [{ from }] = (await q("select to_char(current_date - 370, 'YYYY-MM-DD') as from")).rows;

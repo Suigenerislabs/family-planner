@@ -39,7 +39,7 @@ export const say = (s: string, lang: Lang, o: Intl.DateTimeFormatOptions) => dat
 export function Planner() {
   const { state, data, waiting, problem, stranger, send } = useFamily();
   const [lang, setLang] = useState<Lang>("en"), [chosen, setTab] = useState<Tab>("today"), [clock, setClock] = useState<Date | null>(null);
-  const [text, setText] = useState(""), [pick, setPick] = useState<Kind | null>(null), [on, setOn] = useState<number | null>(null), [rank, setRank] = useState<number | null>(null), [own, setOwn] = useState<boolean | null>(null), [day, setDay] = useState(""), [editing, setEditing] = useState<Editing | null>(null), [mood, setMood] = useState<Mood | null>(null);
+  const [text, setText] = useState(""), [pick, setPick] = useState<Kind | null>(null), [on, setOn] = useState<number | null>(null), [rank, setRank] = useState<number | null>(null), [found, setFound] = useState(""), [own, setOwn] = useState<boolean | null>(null), [day, setDay] = useState(""), [editing, setEditing] = useState<Editing | null>(null), [mood, setMood] = useState<Mood | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null), timer = useRef(0);
   const helper = !!state?.helper, tab: Tab = helper ? "shop" : chosen;   // a helper only ever sees the list
   const t = words[lang];
@@ -81,7 +81,8 @@ export function Planner() {
   const loose = !!guess && !guess.dated && !guess.time && !guess.rep, due = !loose ? when : on === null ? null : plus(today, on), prio = rank ?? (/!\s*$/.test(text) ? 1 : 0);   // a to-do needs no day
   const clear = () => { setPick(null); setOn(null); setRank(null); setOwn(null); };
   const mine = own ?? tab === "mine";
-  const supper = tab === "meals" && guess ? slotOf(guess.name) : null, evening = day && day >= today ? day : today;
+  const linked = tab === "meals" && /https?:\/\/\S{6,}/.test(text);
+  const supper = tab === "meals" && guess && !linked ? slotOf(guess.name) : null, evening = day && day >= today ? day : today;
   const mealDay = guess?.dated ? guess.day! : Array.from({ length: 14 }, (_, i) => plus(monday(evening) > today ? monday(evening) : today, i)).find((d) => !data.meals.some((m) => m.day === d && m.slot === (supper?.slot ?? "dinner"))) ?? today;
   function cook(name: string) {
     const known = recipeOf({ recipe: null, name }, data.recipes), id = crypto.randomUUID(), rid = known?.id ?? crypto.randomUUID();
@@ -91,6 +92,7 @@ export function Planner() {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!text.trim()) return;
+    if (linked) { setFound(text.trim()); return setText(""); }
     if (supper) { cook(supper.name); return setText(""); }
     if (kind === "item") buy(guess?.kind === "item" ? guess.name : text.replace(/^(buy|get|koop|kry)\s+/i, ""));
     else if (guess) {
@@ -119,13 +121,13 @@ export function Planner() {
       </header>
       <main>
         <p className="note" role="status">{problem === "offline" ? t.offline : problem === "trouble" ? t.trouble : problem === "refused" ? t.refused : ""}{waiting > 0 && problem ? ` ${t.waiting(waiting)}.` : ""}</p>
-        {state && today && (tab === "today" ? <Today {...ctx} /> : tab === "mine" ? <Mine {...ctx} mood={mood} setMood={setMood} /> : tab === "cal" ? <Calendar {...ctx} day={day || today} pick={setDay} /> : tab === "meals" ? <Meals {...ctx} day={day || today} pick={setDay} /> : <Shopping {...ctx} />)}
+        {state && today && (tab === "today" ? <Today {...ctx} /> : tab === "mine" ? <Mine {...ctx} mood={mood} setMood={setMood} /> : tab === "cal" ? <Calendar {...ctx} day={day || today} pick={setDay} /> : tab === "meals" ? <Meals {...ctx} day={day || today} pick={setDay} found={found} clear={() => setFound("")} /> : <Shopping {...ctx} />)}
       </main>
       <footer>
         {toast && <div className="toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={toast.undo}>{t.undo}</button>}</div>}
         {supper && <div className="guess"><p><b>{supper.name}</b><span>{say(mealDay, lang, { weekday: "short", day: "numeric", month: "short" })}</span><span>{t.slots[supper.slot]}</span>{guess?.who && <span>{guess.who}</span>}</p></div>}
         {ideas.length > 0 && <div className="chips">{ideas.map((r) => <button key={r.id} onClick={() => { cook(r.name); setText(""); }}>{r.name}</button>)}</div>}
-        {guess && !supper && <div className="guess">
+        {guess && !supper && !linked && <div className="guess">
           <p><b>{guess.kind === "item" && kind !== "item" ? text.trim().replace(/\s*!+$/, "") : kind === "event" ? guess.name : guess.whole}</b>{kind !== "item" && [kind === "event" ? when : due].filter(Boolean).map((d) => <span key="d">{say(d!, lang, { weekday: "short", day: "numeric", month: "short" })}</span>)}{kind !== "item" && (guess.time || kind === "event") && <span>{guess.time ?? t.allDay}</span>}{kind !== "item" && guess.rep && <span>{t.reps[guess.rep]}</span>}{kind === "event" && guess.place && <span>{guess.place}</span>}{kind !== "item" && guess.who && <span>{guess.who}</span>}</p>
           <div>{(["event", "todo", "item"] as const).map((k) => <button key={k} type="button" aria-pressed={k === kind} onClick={() => setPick(k)}>{t.kinds[k]}</button>)}</div>
           {kind === "todo" && loose && <div role="group" aria-label={t.day}>{([null, 0, 1] as const).map((n) => <button key={String(n)} type="button" aria-pressed={n === on} onClick={() => setOn(n)}>{n === null ? t.noDate : n ? t.tomorrow : t.tabs.today}</button>)}</div>}

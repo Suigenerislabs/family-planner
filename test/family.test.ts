@@ -11,10 +11,11 @@ import { dueBetween, eventText, isFor, morningText, oneOf, stillDue, todoDue, we
 import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { guessKind, jarState } from "../lib/jars.ts";
-import { addUp, after, fill, handOver, ingredients, putOn, slotOf, takeAway, takeOff, toBuy } from "../lib/meals.ts";
+import { addUp, after, fill, handOver, ingredients, portion, putOn, slotOf, takeAway, takeOff, toBuy } from "../lib/meals.ts";
 import { fit } from "../lib/energy.ts";
 import { newsText, putBack, takeNews, watchFor } from "../lib/news.ts";
-import { fromPage, fromText } from "../lib/recipe.ts";
+import { fromPage, fromText, pageText } from "../lib/recipe.ts";
+import { readRecipe } from "../lib/read.ts";
 import { STARTERS } from "../lib/starters.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
 import { nextTime, plus, todosOn } from "../lib/days.ts";
@@ -37,7 +38,7 @@ const OPS: Op[] = [
   { t: "todo", id: id(7), name: "Pay", day: D }, { t: "todo", id: id(7), day: null, on: D }, { t: "todo", id: id(8), name: "Call", on: D }, { t: "todo", id: id(8), on: null }, { t: "todo", id: id(9), name: "Gone" }, { t: "todo", id: id(9), gone: true }, { t: "todo", id: id(21), name: "Bins", day: D, time: "07:00", rep: "week", remind: 0, who: "A" }, { t: "todo", id: id(21), remind: 10 },
   { t: "goal", id: id(10), name: "Race", day: "2027-05-23", km: 42.2, who: "A" }, { t: "session", id: id(11), goal: id(10), kind: "long", day: D, km: 12.5 }, { t: "session", id: id(11), on: D, felt: 4, said: "hot" }, { t: "session", id: id(12), kind: "strength", day: D, mins: 30 }, { t: "session", id: id(12), felt: 3 }, { t: "session", id: id(12), felt: null }, { t: "session", id: id(13), day: D },
   { t: "habit", id: id(14), name: "Water", day: D, who: "A" }, { t: "habit", id: id(14), name: "2 litres" }, { t: "habit", id: id(30), name: "Read", day: D, mine: true }, { t: "mark", id: id(31), habit: id(30), day: D }, { t: "todo", id: id(32), name: "Gift", mine: true, prio: 1 }, { t: "todo", id: id(33), name: "Was mine", mine: true }, { t: "todo", id: id(33), mine: false }, { t: "mark", id: id(15), habit: id(14), day: D }, { t: "mark", id: id(16), habit: id(14), day: D }, { t: "mark", id: id(16), gone: true }, { t: "mark", id: id(17), day: D },
-  { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "jar", id: id(18), due: "2027-08-01", kind: "trip" }, { t: "recipe", id: id(22), name: "Tacos", lines: "500 g mince\n2 tomatoes" }, { t: "meal", id: id(23), name: "Tacos", day: D, recipe: id(22) }, { t: "meal", id: id(23), shopped: true, list: [{ item: id(1), qty: "500 g", made: true }] }, { t: "recipe", id: id(22), list: [{ item: id(2), qty: "", made: false }] }, { t: "recipe", id: id(22), list: [] }, { t: "meal", id: id(24), name: "No day" }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
+  { t: "jar", id: id(18), name: "Trip", goal: 40000 }, { t: "jar", id: id(18), due: "2027-08-01", kind: "trip" }, { t: "recipe", id: id(22), name: "Tacos", lines: "500 g mince\n2 tomatoes", steps: "Fry.\nServe.", serves: 4 }, { t: "meal", id: id(23), name: "Tacos", day: D, recipe: id(22) }, { t: "meal", id: id(23), shopped: true, list: [{ item: id(1), qty: "500 g", made: true }] }, { t: "recipe", id: id(22), list: [{ item: id(2), qty: "", made: false }] }, { t: "recipe", id: id(22), list: [] }, { t: "meal", id: id(24), name: "No day" }, { t: "put", id: id(19), jar: id(18), amount: 500, day: D }, { t: "put", id: id(20), jar: id(18), amount: -200, day: D },
 ];
 test("the phone predicts the server, and sending twice changes nothing", async () => {
   assert.equal(opsSchema.safeParse({ ops: OPS }).success, true);
@@ -236,7 +237,7 @@ test("a to-do reminds once at its time, and a repeating one moves on", async () 
 test("a week of meals becomes one list", () => {
   assert.deepEqual([addUp(["500 g", "1 kg"]), addUp(["2", "3"]), addUp(["", "1"]), addUp(["250 ml", "1,5 l"]), addUp(["2", "500 g"]), addUp(["a few", "a few"])], ["1,5 kg", "5", "1", "1,75 l", "2 + 500 g", "a few"]);
   assert.deepEqual(ingredients("500 g mince\n\n1 onion, chopped\nCheese"), [{ name: "Mince", qty: "500 g" }, { name: "Onion", qty: "1" }, { name: "Cheese", qty: "" }]);
-  const R = (n: number, name: string, lines: string) => ({ id: id(n), name, lines, note: "", list: [], by: "" }), M = (n: number, r: number | null, day: string, name = "x") => ({ id: id(n), name, day, slot: "dinner" as const, recipe: r ? id(r) : null, who: "", shopped: false, list: [], by: "" });
+  const R = (n: number, name: string, lines: string) => ({ id: id(n), name, lines, steps: "", serves: null, note: "", list: [], by: "" }), M = (n: number, r: number | null, day: string, name = "x") => ({ id: id(n), name, day, slot: "dinner" as const, recipe: r ? id(r) : null, who: "", shopped: false, list: [], by: "" });
   const rs = [R(1, "Tacos", "500 g mince\n2 tomatoes\nSalt"), R(2, "Pie", "500 g mince\nMilk"), R(3, "Soup", "")], items = [{ id: "m", name: "Milk", qty: "", cat: "dairy", by: "", done: false }];
   assert.deepEqual(toBuy([M(9, 1, "2027-01-04"), M(10, null, "2027-01-05", "pie")], rs, items).map((n) => [n.name, n.qty, n.have]), [["Mince", "1 kg", false], ["Tomatoes", "2", false], ["Salt", "", true], ["Milk", "", true]]);
   const days = ["2027-01-04", "2027-01-05", "2027-01-06"], got = fill(days, [M(9, 1, "2027-01-04"), M(8, 2, "2026-12-30")], rs); assert.deepEqual(got.map((g) => [g.day, g.recipe.name]), [["2027-01-05", "Soup"], ["2027-01-06", "Pie"]]); assert.deepEqual(fill(days, [], []), []);
@@ -262,15 +263,27 @@ test("a recipe line becomes something to buy", () => {
   for (const [line, name, qty] of [["1 ½ cups (200 g) onion, finely chopped", "Onion", "1,5 cups"], ["1/2 cup butter, melted", "Butter", "0,5 cup"], ["1 1/2 tablespoons sugar", "Sugar", "1,5 tbsp"], ["2-3 carrots, peeled and sliced", "Carrots", "3"], ["• 500 grams beef mince", "Beef mince", "500 g"], ["3 cloves garlic, crushed", "Garlic", "3 cloves"], ["a pinch of salt", "Salt", ""], ["400g tin chopped tomatoes", "Tin chopped tomatoes", "400 g"], ["2 uie, fyn gekap", "Uie", "2"], ["Salt and pepper to taste", "Salt and pepper", ""], ["250 ml room", "Room", "250 ml"], ["1 tin chopped tomatoes", "Chopped tomatoes", "1 tin"]]) assert.deepEqual(buys(line), [name, qty], line);
   assert.deepEqual(ingredients("For the sauce:\n1 egg").length, 1);
 });
-test("a recipe can be read from a page or from copied text", () => {
+test("a recipe can be read from a page or from copied text", async () => {
   const ld = (o: unknown) => `<html><head><meta property="og:title" content="Best &amp; quick"/><script type="application/ld+json">${JSON.stringify(o)}</script></head></html>`;
   const one = fromPage(ld({ "@graph": [{ "@type": "WebPage" }, { "@type": ["Recipe", "NewsArticle"], name: "Mac &amp; cheese", recipeYield: ["4", "4 servings"], recipeIngredient: ["250 g macaroni", "2 cups  milk"], recipeInstructions: [{ "@type": "HowToSection", name: "Sauce", itemListElement: [{ "@type": "HowToStep", text: "<p>Melt.</p>" }] }, { "@type": "HowToStep", text: "Bake." }] }] }), "https://x.co/a");
-  assert.deepEqual(one, { name: "Mac & cheese", lines: "250 g macaroni\n2 cups milk", note: "https://x.co/a\n4 servings\nSauce:\nMelt.\nBake." });
-  assert.deepEqual(fromPage(`<title>Pap</title><li itemprop="recipeIngredient">1 cup <b>meal</b></li>`, "u"), { name: "Pap", lines: "1 cup meal", note: "u" }); assert.equal(fromPage(ld("nothing"), "u").lines, "");
+  assert.deepEqual(one, { name: "Mac & cheese", lines: "250 g macaroni\n2 cups milk", steps: "Sauce:\nMelt.\nBake.", serves: 4, note: "https://x.co/a" });
+  assert.deepEqual(fromPage(`<title>Pap</title><li itemprop="recipeIngredient">1 cup <b>meal</b></li>`, "u"), { name: "Pap", lines: "1 cup meal", steps: "", serves: null, note: "u" }); assert.equal(fromPage(ld("nothing"), "u").lines, "");
   const cap = fromText("Creamy chicken 🍗🔥\n\nSo good!\nIngredients:\n- 500 g chicken\n- 1 cup cream\nMethod\n1. Fry.\n2. Stir.\n#dinner #easy\nhttps://www.instagram.com/p/x/");
-  assert.deepEqual(cap, { name: "Creamy chicken", lines: "500 g chicken\n1 cup cream", note: "https://www.instagram.com/p/x/\nSo good!\n1. Fry.\n2. Stir." });
-  assert.deepEqual(fromText("Pannekoek\n2 eiers\n1 koppie meel\nMeng alles en bak."), { name: "Pannekoek", lines: "2 eiers\n1 koppie meel", note: "Meng alles en bak." });
-  assert.equal(fromText("https://x.co/a").lines, "");
+  assert.deepEqual(cap, { name: "Creamy chicken", lines: "500 g chicken\n1 cup cream", steps: "Fry.\nStir.", serves: null, note: "https://www.instagram.com/p/x/" });
+  assert.deepEqual(fromText("Pannekoek\n2 eiers\n1 koppie meel\nMeng alles en bak."), { name: "Pannekoek", lines: "2 eiers\n1 koppie meel", steps: "Meng alles en bak.", serves: null, note: "" });
+  assert.equal(fromText("https://x.co/a").lines, ""); assert.equal(fromText("Pap\nServes 4-6\nIngredients\n1 cup meal\nMethod\nStir").serves, 4);
+  assert.match(pageText(`<meta property="og:description" content="Caption &amp; more"><script>var x="no"</script><nav>Menu</nav><h2>Ingredients</h2><li>1 egg</li><li>Salt</li>`), /^Caption & more[\s\S]*Ingredients\n1 egg\nSalt$/);
+  const real = globalThis.fetch; let sent: any, answer: unknown = { name: "Bobotie", serves: 6, ingredients: ["1 kg  mince", "For the top:", "2 eggs"], steps: ["1. Fry.", "Step 2: Bake 45 minutes."] }, status = 200;
+  globalThis.fetch = (async (_u: string, i: RequestInit) => { sent = { ...JSON.parse(String(i.body)), auth: new Headers(i.headers).get("authorization") }; return Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] }, { status }); }) as typeof fetch;
+  try {
+    assert.deepEqual(await readRecipe({ photos: ["data:image/jpeg;base64,AA"] }, "tok", "L"), { name: "Bobotie", lines: "1 kg mince\nFor the top:\n2 eggs", steps: "Fry.\nBake 45 minutes.", serves: 6, note: "L" }); assert.equal(sent.auth, "Bearer tok"); assert.equal(sent.messages[1].content[1].image_url.url, "data:image/jpeg;base64,AA");
+    answer = { name: "", serves: 0, ingredients: [], steps: [] }; assert.deepEqual(await readRecipe({ text: "hello" }, "t"), { name: "", lines: "", steps: "", serves: null, note: "" });
+    answer = { nonsense: 1 }; await assert.rejects(readRecipe({ text: "x" }, "t")); status = 429; await assert.rejects(readRecipe({ text: "x" }, "t"), /429/);
+  } finally { globalThis.fetch = real; }
+});
+test("a recipe fits the number of people", () => {
+  const p = (l: string, k: number) => { const x = portion(l, k); return `${x.qty}|${x.rest}`; };
+  for (const [l, k, to] of [["500 g mince", 1, "500 g|mince"], ["500g mince", 2, "1000 g|mince"], ["2 onions, chopped", 1.5, "3|onions, chopped"], ["1 ½ cups milk", 2, "3 cups|milk"], ["1/2 tsp salt", 0.5, "¼ tsp|salt"], ["1 1/2 cups flour", 1, "1 1/2 cups|flour"], ["2-3 carrots", 2, "4–6|carrots"], ["Salt to taste", 3, "|Salt to taste"], ["3 eggs", 0.5, "1 ½|eggs"], ["375 ml melk", 1.5, "565 ml|melk"], ["2 x 400 g tins tomatoes", 2, "4|x 400 g tins tomatoes"], ["7-up", 2, "|7-up"]] as const) assert.equal(p(l, k), to, l);
 });
 test("the others hear what was added, once, and in one message", async () => {
   const q = await fresh(), add = async (ops: Op[], by = "Ann", user = "u1") => { const n = await watchFor(q, ops, by, user); await applyOps(q, ops, by); return n(); }, quiet = (s = "1 minute") => q(`update news set at = at - interval '${s}'`);
@@ -333,7 +346,7 @@ test("a helper reaches the shopping list and nothing else", async () => {
   assert.equal(await may({ t: "item", id: id(61), name: "Soap" }, { t: "item", id: id(2), qty: "9" }), false);
 });
 test("Claude can plan a week of meals", async () => {
-  const q = await fresh(), a = { recipes: [{ name: "Tacos", ingredients: ["500 g mince", "2 tomatoes"] }], meals: [{ name: "tacos", day: "2027-01-05" }, { name: "Toast", day: "2027-01-05", slot: "breakfast" as const }] };
+  const q = await fresh(), a = { recipes: [{ name: "Tacos", ingredients: ["500 g mince", "2 tomatoes"], method: ["Fry.", "Serve."], serves: 4 }], meals: [{ name: "tacos", day: "2027-01-05" }, { name: "Toast", day: "2027-01-05", slot: "breakfast" as const }] };
   const { ops } = toAdd(a, await readAll(q, ANN), []); assert.equal(opsSchema.safeParse({ ops }).success, true); await applyOps(q, ops, "Ann"); const d = await readAll(q, ANN);
   assert.equal(d.meals.find((m) => m.slot === "dinner")!.recipe, d.recipes[0].id); assert.equal(toAdd({ meals: a.meals }, d, []).ops.length, 0); assert.equal(toAdd({ recipes: a.recipes }, d, []).ops[0].id, d.recipes[0].id);
   const v = seen(d, "2027-01-05", 1, [], "2027-01-05"); assert.deepEqual(v.meals.map((m) => m.name), ["Toast", "tacos"]);

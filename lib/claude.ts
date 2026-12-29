@@ -26,7 +26,7 @@ export const addShape = z.object({
   events: z.array(z.object({ name, day, time: time.optional().describe("Leave out for all day"), mins: mins.optional(), who: who.optional(), repeat: rep.optional(), place: place.optional(), note: note.optional(), remind: remind.optional() })).max(30).optional(),
   todos: z.array(z.object({ name, day: day.optional(), time: time.optional().describe("When to be reminded"), who: who.optional(), repeat: rep.optional(), remind: remind.optional().describe("Minutes before `time`. Default 0, null for none"), importance: rank.optional(), private: z.boolean().optional().describe("Only the person asking can see it. Use it for something personal") })).max(30).optional(),
   habits: z.array(z.object({ name, who: who.optional().describe("Only for a shared habit of one person, such as a child"), together: z.boolean().optional().describe("Kept by the family together. Without `who` or this, only the person asking sees the habit") })).max(10).optional().describe("A new habit to tick every day"),
-  recipes: z.array(z.object({ name, ingredients: z.array(z.string().trim().min(1).max(120)).max(60).describe("One each, amount first: \"500 g mince\""), note: z.string().max(4000).optional().describe("Method or link") })).max(20).optional().describe("Meals the family can cook. Add before planning them. An existing name is updated"),
+  recipes: z.array(z.object({ name, ingredients: z.array(z.string().trim().min(1).max(120)).max(60).describe("One each, amount first: \"500 g mince\""), method: z.array(z.string().trim().min(1).max(1000)).max(40).optional().describe("The steps in order, without numbers"), serves: z.number().int().min(1).max(100).optional(), note: z.string().max(2000).optional().describe("Link") })).max(20).optional().describe("Meals the family can cook. Add before planning them. An existing name is updated"),
   meals: z.array(z.object({ name: name.describe("Same as a recipe's name where there is one"), day, slot: z.enum(["breakfast", "lunch", "dinner"]).optional(), who: who.optional() })).max(30).optional().describe("The meal plan. Default dinner"),
   training: z.array(z.object({ kind: run, day, time: time.optional(), km: km.optional(), mins: mins.optional(), who, note: note.optional() })).max(30).optional(),
 });
@@ -72,7 +72,7 @@ export function toAdd(a: z.infer<typeof addShape>, d: Data & { often: { name: st
   const books = [...d.recipes];
   for (const r of a.recipes ?? []) {
     if (twice(`r${r.name}`)) continue;
-    const old = d.recipes.find((x) => same(x.name, r.name)), one = { id: old?.id ?? id(), name: old?.name ?? r.name, lines: r.ingredients.join("\n").slice(0, 4000), note: r.note ?? old?.note ?? "" };
+    const old = d.recipes.find((x) => same(x.name, r.name)), one = { id: old?.id ?? id(), name: old?.name ?? r.name, lines: r.ingredients.join("\n").slice(0, 4000), steps: r.method?.join("\n").slice(0, 8000) ?? old?.steps ?? "", serves: r.serves ?? old?.serves ?? null, note: r.note ?? old?.note ?? "" };
     if (!old) books.push({ ...one, list: [], by: "" });
     ops.push({ t: "recipe", ...one });
   }

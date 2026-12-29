@@ -1,14 +1,15 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { minutes, monday, onDay, plus } from "@/lib/days";
-import { after, fill, handOver, ingredients, madeBy, onList, putOn, recipeOf, SLOTS, takeOff, toBuy, type Need, type Row } from "@/lib/meals";
-import { fromText } from "@/lib/recipe";
+import { after, fill, handOver, ingredients, madeBy, onList, portion, putOn, recipeOf, SLOTS, takeOff, toBuy, type Need, type Row } from "@/lib/meals";
+import { dataUrl, small } from "@/lib/photo";
+import { fromText, type Found } from "@/lib/recipe";
 import { STARTERS } from "@/lib/starters";
 import type { Meal, Op, Recipe, Slot } from "@/lib/types";
 import { say, type Ctx } from "./planner";
 import { More, tone } from "./rows";
 import { Sheet } from "./sheet";
 
-type Open = { kind: "meal"; row: Meal; fresh?: boolean } | { kind: "recipe"; row: Recipe; fresh?: boolean } | { kind: "view"; id: string } | { kind: "shop"; meals: Meal[] } | null;
+type Open = { kind: "meal"; row: Meal; fresh?: boolean } | { kind: "recipe"; row: Recipe; fresh?: boolean; paste?: string } | { kind: "view"; id: string } | { kind: "shop"; meals: Meal[] } | null;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const link = (note: string) => note.match(/https?:\/\/[^\s<>"]+/)?.[0];
@@ -26,10 +27,11 @@ function list(rows: (Row & { name: string; lines: string })[], before: Op[], c: 
 }
 
 /** A meal and what goes into it, in one place. The ingredients are kept for next time under the meal's name. */
-function MealSheet({ row, fresh, c, close }: { row: Meal; fresh?: boolean; c: Ctx; close: () => void }) {
+function MealSheet({ row, fresh, c, close, find }: { row: Meal; fresh?: boolean; c: Ctx; close: () => void; find: (text: string) => void }) {
   const { t, recipes, send } = c, was = recipeOf(row, recipes), [name, setName] = useState(row.name), [lines, setLines] = useState(was?.lines ?? ""), typed = useRef(false);
   const known = recipes.find((r) => same(r.name, name));
-  function rename(v: string) { setName(v); const r = recipes.find((x) => same(x.name, v)); if (r && !typed.current) setLines(r.lines); }
+  const isLink = (v: string) => /https?:\/\/\S{6,}/.test(v);   // someone pastes a recipe where the name goes
+  function rename(v: string) { if (isLink(v)) return find(v); setName(v); const r = recipes.find((x) => same(x.name, v)); if (r && !typed.current) setLines(r.lines); }
   function save(e: FormEvent<HTMLFormElement>) {
     const f = new FormData(e.currentTarget), n = name.trim(); if (!n) return false;
     const id = known?.id ?? crypto.randomUUID(), text = lines.trim(), called = known?.name ?? n[0].toUpperCase() + n.slice(1);
@@ -50,7 +52,7 @@ function MealSheet({ row, fresh, c, close }: { row: Meal; fresh?: boolean; c: Ct
       <datalist id="ours">{recipes.map((r) => <option key={r.id} value={r.name} />)}</datalist>
       <div className="two"><label>{t.day}<input type="date" name="day" defaultValue={row.day} required /></label><label>{t.mealSlot}<select name="slot" defaultValue={row.slot}>{SLOTS.map((s) => <option key={s} value={s}>{t.slots[s]}</option>)}</select></label></div>
       {c.people.length > 0 && <label>{t.who}<select name="who" defaultValue={row.who}><option value="">{t.all}</option>{c.people.map((p) => <option key={p}>{p}</option>)}</select></label>}
-      <label>{t.mealLines}<textarea value={lines} onChange={(e) => { typed.current = true; setLines(e.target.value); }} rows={6} maxLength={4000} placeholder={t.mealHint} /></label>
+      <label>{t.mealLines}<textarea value={lines} onChange={(e) => { if (isLink(e.target.value)) return find(e.target.value); typed.current = true; setLines(e.target.value); }} rows={6} maxLength={4000} placeholder={t.mealHint} /></label>
       <button className="main">{t.save}</button>
       {lines.trim() && <ListButton rows={[{ t: "meal", id: row.id }]} c={c} done={shut} />}
       {!fresh && <button type="button" className="off" onClick={() => { remove(); shut(); }}>{t.del}</button>}
@@ -58,57 +60,82 @@ function MealSheet({ row, fresh, c, close }: { row: Meal; fresh?: boolean; c: Ct
     </>}</Sheet>
   );
 }
-/** Adds or changes a recipe. A new one can fill itself in from a link or from copied text. */
-function RecipeSheet({ row, fresh, c, close }: { row: Recipe; fresh?: boolean; c: Ctx; close: () => void }) {
-  const { t, send } = c, [v, setV] = useState({ name: row.name, lines: row.lines, note: row.note }), [raw, setRaw] = useState(""), [how, setHow] = useState<"" | "busy" | "no" | number>("");
-  async function read(text: string) {
-    const url = link(text), rest = text.replace(url ?? "", "").trim();
-    if (!text.trim()) return;
-    let got = fromText(text);
-    if (url && rest.length < 200 && !got.lines) {
-      setHow("busy");
-      try { const r = await fetch("/api/recipe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }), signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(String(r.status)); got = await r.json(); if (!got.lines) throw new Error("none"); }
-      catch { setV((o) => ({ ...o, note: o.note || url })); setRaw(""); return setHow("no"); }
-    }
-    setV((o) => ({ name: got.name || o.name, lines: got.lines || o.lines, note: got.note || o.note })); setRaw(""); setHow(ingredients(got.lines).length);
+type Reading = "" | "busy" | "page" | "none" | "failed" | number;
+/** Adds or changes a recipe. A new one can fill itself in from photos, a link or copied text. */
+function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?: boolean; paste?: string; c: Ctx; close: () => void }) {
+  const { t, send } = c, [v, setV] = useState({ name: row.name, lines: row.lines, steps: row.steps ?? "", serves: row.serves ? String(row.serves) : "", note: row.note }), [raw, setRaw] = useState(paste), [how, setHow] = useState<Reading>(""), once = useRef(false);
+  const fillIn = (got: Found, url = "") => {
+    setV((o) => ({ name: got.name || o.name, lines: got.lines || o.lines, steps: got.steps || o.steps, serves: got.serves ? String(got.serves) : o.serves, note: got.note || url || o.note }));
+    if (got.lines || got.steps) { setRaw(""); setHow(ingredients(got.lines).length); } else setHow("none");
+  };
+  async function ask(body: object, url: string, spare?: Found) {
+    setHow("busy");
+    try {
+      const r = await fetch("/api/recipe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(70_000) });
+      if (r.ok) return fillIn(await r.json(), url);
+      if (r.status === 422) { setV((o) => ({ ...o, note: o.note || url })); setRaw(""); return setHow("page"); }
+      throw new Error(String(r.status));
+    } catch { if (spare?.lines) fillIn(spare, url); else { if (url) setV((o) => ({ ...o, note: o.note || url })); setHow("failed"); } }
   }
+  function read(text: string) {
+    const url = link(text) ?? "", rest = text.replace(url, "").trim();
+    if (!text.trim() || how === "busy") return;
+    const got = fromText(text);
+    if (got.lines && got.steps) return fillIn(got, url);
+    void ask(url && rest.length < 120 ? { url } : { text: rest.slice(0, 20_000) }, url, got);
+  }
+  /** Something pasted starts by itself. An iPhone hands over a link in a way that only shows as a jump in the text. */
+  function typed(now: string) { const jump = now.length - raw.length; setRaw(now); if ((link(now) && jump > 8) || jump > 60) read(now); }
+  async function photos(files: File[]) {
+    if (!files.length) return;
+    setHow("busy");
+    try { await ask({ photos: await Promise.all(files.slice(0, 4).map(async (f) => dataUrl(await small(f, [1800, 1500, 1200, 900], files.length > 2 ? 700_000 : 1_300_000)))) }, ""); } catch { setHow("failed"); }
+  }
+  useEffect(() => { if (paste && !once.current) { once.current = true; read(paste); } }, []);
   function save(e: FormEvent<HTMLFormElement>) {
-    const name = v.name.trim(), lines = v.lines.trim(); if (!name) return false;
-    const old = fresh ? c.recipes.find((r) => same(r.name, name)) : row, id = old?.id ?? row.id, ops: Op[] = [{ t: "recipe", id, name, lines, note: v.note.trim() }];
+    const name = v.name.trim(), lines = v.lines.trim(), n = Math.round(+v.serves); if (!name) return false;
+    const old = fresh ? c.recipes.find((r) => same(r.name, name)) : row, id = old?.id ?? row.id, ops: Op[] = [{ t: "recipe", id, name, lines, steps: v.steps.trim(), serves: n >= 1 && n <= 100 ? n : null, note: v.note.trim() }];
     if (asked(e)) list([{ t: "recipe", id, name, lines }], ops, c); else { send(ops); if (fresh) c.say(t.mealSaved(name)); }
   }
   function remove() {
     const { by, ...r } = row, off = takeOff([{ t: "recipe", id: row.id }], c);
     send([...off.ops, { t: "recipe", id: row.id, gone: true }]); c.say(off.count ? t.mealGone(row.name, off.count) : t.removed(row.name), () => send([{ t: "recipe", ...r, gone: false }, ...off.undo]));
   }
-  const url = link(v.note);
+  const url = link(v.note), busy = how === "busy";
   return (
     <Sheet submit={save} close={close}>{(shut) => <>
-      {fresh && <div className="find"><label>{t.mealFind}<textarea value={raw} onChange={(e) => setRaw(e.target.value)} onPaste={(e) => { const p = e.clipboardData.getData("text"); if (!raw.trim() && p.trim()) { e.preventDefault(); setRaw(p); void read(p); } }} rows={2} maxLength={12000} placeholder={t.mealFindHint} /></label>
-        {(raw.trim() || how === "busy") && <button type="button" className="link" disabled={how === "busy"} onClick={() => void read(raw)}>{how === "busy" ? t.mealReading : t.mealRead}</button>}
-        <p role="status">{how === "no" ? t.mealReadNo : how === 0 ? t.mealReadNone : typeof how === "number" ? t.mealReadOk(how) : ""}</p></div>}
-      <label>{t.mealWhat}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={120} required /></label>
+      {fresh && <div className="find">
+        <label className="main pickpic" aria-busy={busy}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4l1.500-3h5L16 8h4v11H4z" /><circle cx="12" cy="13" r="3.500" /></svg>{t.mealPhoto}<input type="file" accept="image/*" multiple disabled={busy} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void photos(f); }} /></label>
+        <label>{t.mealFind}<textarea value={raw} onChange={(e) => typed(e.target.value)} disabled={busy} rows={2} maxLength={20000} placeholder={t.mealFindHint} /></label>
+        {raw.trim() && !busy && <button type="button" className="link" onClick={() => read(raw)}>{t.mealRead}</button>}
+        <p role="status">{busy ? t.mealReading : how === "page" ? t.mealReadNo : how === "none" ? t.mealReadNone : how === "failed" ? t.mealReadFail : typeof how === "number" ? t.mealReadOk(how) : ""}</p></div>}
+      <div className="two wide"><label>{t.mealWhat}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={120} required /></label><label>{t.mealServes}<input value={v.serves} onChange={(e) => setV({ ...v, serves: e.target.value.replace(/\D/g, "").slice(0, 3) })} inputMode="numeric" /></label></div>
       <label>{t.mealLines}<textarea value={v.lines} onChange={(e) => setV({ ...v, lines: e.target.value })} rows={7} maxLength={4000} placeholder={t.mealHint} /></label>
-      <label>{t.mealNote}<textarea value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} rows={4} maxLength={4000} /></label>
-      {url && <a className="link golink" href={url} target="_blank" rel="noreferrer noopener">{t.mealLink}</a>}
-      <button className="main">{t.save}</button>
-      {v.lines.trim() && fresh && <button className="link" value="list">{t.mealOnList}</button>}
+      <label>{t.mealSteps}<textarea value={v.steps} onChange={(e) => setV({ ...v, steps: e.target.value })} rows={7} maxLength={8000} placeholder={t.mealStepsHint} /></label>
+      <label>{t.mealNote}<input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} maxLength={2000} inputMode="url" autoComplete="off" /></label>
+      <button className="main" disabled={busy}>{t.save}</button>
+      {v.lines.trim() && fresh && <button className="link" value="list" disabled={busy}>{t.mealOnList}</button>}
+      {!fresh && url && <a className="link golink" href={url} target="_blank" rel="noreferrer noopener">{t.mealLink}</a>}
       {!fresh && <button type="button" className="off" onClick={() => { remove(); shut(); }}>{t.del}</button>}
       <button type="button" className="plain" onClick={shut}>{t.close}</button>
     </>}</Sheet>
   );
 }
-/** A recipe to read while cooking. */
+/** A recipe to cook from: for as many people as there are tonight, with ingredients and steps to tick off. */
 function View({ recipe: r, meal, c, close, plan, change }: { recipe: Recipe; meal?: Meal; c: Ctx; close: () => void; plan?: () => void; change?: () => void }) {
-  const { t } = c, url = link(r.note), how = r.note.replace(url ?? "", "").trim(), lines = r.lines.split("\n").filter((l) => l.trim());
+  const { t } = c, url = link(r.note), extra = r.note.replace(url ?? "", "").trim(), [people, setPeople] = useState(r.serves ?? 0), times = r.serves ? people / r.serves : 1, [done, setDone] = useState<Set<string>>(new Set());
+  const lines = r.lines.split("\n").filter((l) => l.trim()), steps = (r.steps ?? "").split("\n").filter((l) => l.trim()), head = (l: string) => /:$/.test(l.trim()), parts = lines.map((l) => (head(l) ? null : portion(l, times)));
+  const flip = (k: string) => setDone((s) => { const x = new Set(s); if (!x.delete(k)) x.add(k); return x; });
   const ahead = meal ? [meal] : c.meals.filter((m) => m.day >= c.today && recipeOf(m, c.recipes)?.id === r.id).sort((a, b) => a.day.localeCompare(b.day));
   const rows: Row[] = [...ahead.map((m): Row => ({ t: "meal", id: m.id })), { t: "recipe", id: r.id }], next = ahead.find((m) => !m.shopped) ?? (meal && ahead[0]);   // a planned meal keeps its own ingredients, so that they are never added twice
-  const put = () => list([{ ...(next ? { t: "meal" as const, id: next.id } : { t: "recipe" as const, id: r.id }), name: r.name, lines: r.lines }], [], c);
+  const put = () => list([{ ...(next ? { t: "meal" as const, id: next.id } : { t: "recipe" as const, id: r.id }), name: r.name, lines: lines.map((l, i) => { const p = parts[i]; return p ? `${p.qty} ${p.rest}`.trim() : l; }).join("\n") }], [], c);
+  let nr = 0;
   return (
     <Sheet submit={put} close={close}>{(shut) => <>
       <h2 className="shopfor">{r.name}</h2>
-      {lines.length > 0 ? <div className="read"><h3>{t.mealIn}</h3><ul>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul></div> : <p className="mute">{t.mealNo}</p>}
-      {how && <div className="read"><h3>{t.mealHowTo}</h3><p>{how}</p></div>}
+      {r.serves ? <div className="serves"><span>{t.mealFor(people)}</span><button type="button" aria-label={t.fewer} disabled={people <= 1} onClick={() => setPeople(people - 1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label={t.more} disabled={people >= 50} onClick={() => setPeople(people + 1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button></div> : null}
+      <div className="read"><h3>{t.mealIn}</h3>{lines.length > 0 ? <ul>{lines.map((l, i) => { const p = parts[i]; return p ? <li key={i}><button type="button" role="checkbox" aria-checked={done.has(`i${i}`)} onClick={() => flip(`i${i}`)}><b>{p.qty}</b><span>{p.rest}</span></button></li> : <li key={i} className="part">{l.trim().slice(0, -1)}</li>; })}</ul> : <p className="mute">{t.mealNo}</p>}</div>
+      <div className="read"><h3>{t.mealHowTo}</h3>{steps.length > 0 ? <ol>{steps.map((l, i) => (head(l) ? <li key={i} className="part">{l.trim().slice(0, -1)}</li> : <li key={i}><button type="button" role="checkbox" aria-checked={done.has(`s${i}`)} onClick={() => flip(`s${i}`)}><b>{++nr}</b><span>{l}</span></button></li>))}</ol> : <p className="mute">{t.mealNoSteps}</p>}{extra && <p>{extra}</p>}</div>
       {url && <a className="link golink" href={url} target="_blank" rel="noreferrer noopener">{t.mealLink}</a>}
       {plan && <button type="button" className="main" onClick={plan}>{t.mealDay}</button>}
       {lines.length > 0 && <ListButton rows={rows} c={c} done={shut} />}
@@ -136,7 +163,7 @@ function ShopSheet({ meals, c, close }: { meals: Meal[]; c: Ctx; close: () => vo
   );
 }
 
-export function Meals({ day, pick, ...c }: Ctx & { day: string; pick: (d: string) => void }) {
+export function Meals({ day, pick, found, clear, ...c }: Ctx & { day: string; pick: (d: string) => void; found: string; clear: () => void }) {
   const { t, lang, today, meals, recipes, send } = c, [open, setOpen] = useState<Open>(null), start = monday(day), days = Array.from({ length: 7 }, (_, i) => plus(start, i)), ahead = days.filter((d) => d >= today);
   const week = meals.filter((m) => m.day >= start && m.day <= days[6]), shop = week.filter((m) => m.day >= today && !m.shopped), empty = ahead.filter((d) => !week.some((m) => m.day === d && m.slot === "dinner"));
   const blank = (d: string, slot: Slot = "dinner"): Meal => ({ id: crypto.randomUUID(), name: "", day: d, slot, recipe: null, who: "", shopped: false, list: [], by: "" });
@@ -145,7 +172,8 @@ export function Meals({ day, pick, ...c }: Ctx & { day: string; pick: (d: string
     const ids: string[] = [], ops = fill(ahead, meals, recipes).flatMap(({ day, recipe }): Op[] => { const id = crypto.randomUUID(); ids.push(id); return [{ t: "meal", id, name: recipe.name, day, slot: "dinner", recipe: recipe.id }]; });
     send(ops); c.say(t.mealFilled(ops.length), () => send(ids.map((id): Op => ({ t: "meal", id, gone: true }))));
   }
-  const add = () => setOpen({ kind: "recipe", fresh: true, row: { id: crypto.randomUUID(), name: "", lines: "", note: "", list: [], by: "" } });
+  const add = (paste = "") => setOpen({ kind: "recipe", fresh: true, paste, row: { id: crypto.randomUUID(), name: "", lines: "", steps: "", serves: null, note: "", list: [], by: "" } });
+  useEffect(() => { if (found) { add(found); clear(); } }, [found]);   // a link typed at the bottom
   const planOne = (r: Recipe) => { const d = empty[0] ?? (start > today ? start : today); setOpen({ kind: "meal", fresh: true, row: { ...blank(d), name: r.name, recipe: r.id } }); };
   const short = (d: string) => say(d, lang, { day: "numeric", month: "short" });
   const seen = open?.kind === "view" ? recipes.find((r) => r.id === open.id) : undefined;
@@ -173,16 +201,16 @@ export function Meals({ day, pick, ...c }: Ctx & { day: string; pick: (d: string
       <div className="acts">
         {shop.length > 0 && <button className="main" onClick={() => setOpen({ kind: "shop", meals: shop })}>{t.mealShopDo(shop.length)}</button>}
         {empty.length > 0 && recipes.length > 0 && <button className="link" onClick={plan}>{t.mealFill(empty.length)}</button>}
-        <button className="link" onClick={add}>{t.mealSaveNew}</button>
+        <button className="link" onClick={() => add()}>{t.mealSaveNew}</button>
       </div>
-      <section><h2>{t.mealBox}<button onClick={add}>{t.mealNew}</button></h2>
+      <section><h2>{t.mealBox}<button onClick={() => add()}>{t.mealNew}</button></h2>
         {recipes.length ? <ul>{[...recipes].sort((a, b) => a.name.localeCompare(b.name)).map((r) => { const n = ingredients(r.lines).length, l = last(r); return (
           <li key={r.id}><button className="ev" onClick={() => setOpen({ kind: "view", id: r.id })}><span className="nm">{r.name}<small>{[n ? t.mealHas(n) : t.mealNo, l ? t.mealLast(short(l)) : ""].filter(Boolean).join(". ")}</small></span></button><More label={`${t.edit}: ${r.name}`} onClick={() => setOpen({ kind: "recipe", row: r })} /></li>); })}</ul>
           : <><p className="mute">{t.mealStart}</p><button className="main" onClick={() => send(STARTERS[lang].map(([name, lines]): Op => ({ t: "recipe", id: crypto.randomUUID(), name, lines })))}>{t.mealStartDo}</button></>}
       </section>
-      {open?.kind === "meal" && <MealSheet key={open.row.id} row={open.row} fresh={open.fresh} c={c} close={() => setOpen(null)} />}
+      {open?.kind === "meal" && <MealSheet key={open.row.id} row={open.row} fresh={open.fresh} c={c} close={() => setOpen((o) => (o?.kind === "meal" ? null : o))} find={add} />}
       {seen && <View key={seen.id} recipe={seen} c={c} close={() => setOpen((o) => (o?.kind === "view" ? null : o))} plan={() => planOne(seen)} change={() => setOpen({ kind: "recipe", row: seen })} />}
-      {open?.kind === "recipe" && <RecipeSheet key={open.row.id} row={open.row} fresh={open.fresh} c={c} close={() => setOpen(null)} />}
+      {open?.kind === "recipe" && <RecipeSheet key={open.row.id} row={open.row} fresh={open.fresh} paste={open.paste} c={c} close={() => setOpen(null)} />}
       {open?.kind === "shop" && <ShopSheet meals={open.meals} c={c} close={() => setOpen(null)} />}
     </>
   );

@@ -50,6 +50,24 @@ export function takeAway(from: string, part: string): string {
   }
   return left.join(" + ");
 }
+const NUM = "(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:[.,]\\d+)?\\s*[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])", LEAD_NUM = new RegExp(`^(${NUM})(?:(\\s*(?:-|–|to|tot)\\s*)(${NUM}))?(?=\\s|[a-z]|$)`, "i");
+function value(q: string): number {
+  const part = q.match(/[½¼¾⅓⅔⅛]/)?.[0], frac = q.match(/(\d+)\/(\d+)/), whole = q.replace(/[½¼¾⅓⅔⅛]|\d+\/\d+/g, "").trim();
+  return (whole ? parseFloat(whole.replace(",", ".")) : 0) + (part ? PARTS[part] : 0) + (frac ? +frac[1] / +frac[2] : 0);
+}
+/** 1.5 cups reads best as 1 ½, and 375 g as 375. */
+function neat(n: number, unit: string): string {
+  if (/^(g|kg|ml|l|cm|mm)$/i.test(unit)) return num(n >= 100 ? Math.round(n / 5) * 5 : n >= 10 ? Math.round(n) : n);
+  const whole = Math.floor(n + 0.04), rest = n - whole, near = Object.entries(PARTS).find(([, v]) => Math.abs(v - rest) < 0.04);
+  return near ? `${whole || ""}${whole ? " " : ""}${near[0]}` : Math.abs(rest) < 0.05 ? String(whole) : num(Math.round(n * 10) / 10);
+}
+/** A line from a recipe for more or fewer people: the amount apart, and what it is. "Salt" stays "Salt". */
+export function portion(line: string, times = 1): { qty: string; rest: string } {
+  const m = line.match(LEAD_NUM);
+  if (!m) return { qty: "", rest: line };
+  const after = line.slice(m[0].length), unit = after.match(/^\s*(g|kg|ml|l|cm|mm|tsp|tbsp|cups?|koppies?|teel|eetl|oz|lbs?|t|tins?|blikkies?|cloves?|huisies?|slices?|snye?)\b\.?/i), one = (q: string) => (times === 1 ? q.trim() : neat(value(q) * times, unit?.[1] ?? ""));
+  return { qty: one(m[1]) + (m[3] ? `–${one(m[3])}` : "") + (unit ? ` ${unit[0].trim()}` : ""), rest: after.slice(unit?.[0].length ?? 0).trim() };
+}
 export const recipeOf = (m: Pick<Meal, "recipe" | "name">, recipes: Recipe[]) => recipes.find((r) => r.id === m.recipe) ?? recipes.find((r) => same(r.name, m.name));
 
 export function toBuy(meals: Meal[], recipes: Recipe[], items: Item[], often: { name: string; cat: string }[] = [], made: Set<string> = new Set()): Need[] {
