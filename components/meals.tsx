@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { minutes, monday, onDay, plus } from "@/lib/days";
-import { again, dayBefore, eatenAgain, after, fill, handOver, ingredients, madeBy, onList, portion, putOn, recipeOf, SLOTS, takeOff, toBuy, type Need, type Row } from "@/lib/meals";
+import { again, dayBefore, eatenAgain, after, fill, handOver, ingredients, madeBy, onList, portion, portions, putOn, recipeOf, SLOTS, takeOff, toBuy, type Need, type Row } from "@/lib/meals";
 import { dataUrl, small } from "@/lib/photo";
-import { fromText, type Found } from "@/lib/recipe";
+import { fromText, numbered, stepList, type Found } from "@/lib/recipe";
 import { STARTERS } from "@/lib/starters";
 import type { Meal, Op, Recipe, Slot } from "@/lib/types";
 import { say, type Ctx } from "./planner";
@@ -72,15 +72,16 @@ function MealSheet({ row, fresh, c, close, find }: { row: Meal; fresh?: boolean;
 type Reading = "" | "busy" | "page" | "none" | "steps" | "nosteps" | "failed" | number;
 /** Adds or changes a recipe. A new one can fill itself in from photos, a link or copied text. */
 function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?: boolean; paste?: string; c: Ctx; close: () => void }) {
-  const { t, send } = c, [v, setV] = useState({ name: row.name, lines: row.lines, steps: row.steps ?? "", serves: row.serves ? String(row.serves) : "", note: row.note }), [raw, setRaw] = useState(paste), [how, setHow] = useState<Reading>(""), once = useRef(false);
+  const { t, send } = c, [v, setV] = useState({ name: row.name, lines: row.lines, steps: numbered(row.steps ?? ""), serves: row.serves ? String(row.serves) : "", note: row.note }), [raw, setRaw] = useState(paste), [how, setHow] = useState<Reading>(""), [was, setWas] = useState(row.serves ?? 0), once = useRef(false);
   const lacks = !!v.lines.trim() && !v.steps.trim();   // then the next link, photo or text only adds the method
   const fillIn = (got: Found, url = "") => {
     if (lacks) {
       if (!got.steps) return setHow("nosteps");
-      setV((o) => ({ ...o, steps: got.steps, serves: o.serves || (got.serves ? String(got.serves) : ""), note: o.note || got.note || url }));
+      setV((o) => ({ ...o, steps: numbered(got.steps), serves: o.serves || (got.serves ? String(got.serves) : ""), note: o.note || got.note || url }));
       setRaw(""); return setHow("steps");
     }
-    setV((o) => ({ name: got.name || o.name, lines: got.lines || o.lines, steps: got.steps || o.steps, serves: got.serves ? String(got.serves) : o.serves, note: got.note || url || o.note }));
+    setV((o) => ({ name: got.name || o.name, lines: got.lines || o.lines, steps: numbered(got.steps) || o.steps, serves: got.serves ? String(got.serves) : o.serves, note: got.note || url || o.note }));
+    if (got.serves) setWas(got.serves);   // the amounts are for this many
     if (got.lines || got.steps) { setRaw(""); setHow(ingredients(got.lines).length); } else setHow("none");
   };
   async function ask(body: object, url: string, spare?: Found) {
@@ -109,14 +110,15 @@ function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?
   useEffect(() => { if (paste && !once.current) { once.current = true; read(paste); } }, []);
   function save(e: FormEvent<HTMLFormElement>) {
     const name = v.name.trim(), lines = v.lines.trim(), n = Math.round(+v.serves); if (!name) return false;
-    const old = fresh ? c.recipes.find((r) => same(r.name, name)) : row, id = old?.id ?? row.id, ops: Op[] = [{ t: "recipe", id, name, lines, steps: v.steps.trim(), serves: n >= 1 && n <= 100 ? n : null, note: v.note.trim() }];
+    const old = fresh ? c.recipes.find((r) => same(r.name, name)) : row, id = old?.id ?? row.id, ops: Op[] = [{ t: "recipe", id, name, lines, steps: stepList(v.steps).join("\n"), serves: n >= 1 && n <= 100 ? n : null, note: v.note.trim() }];
     if (asked(e)) list([{ t: "recipe", id, name, lines }], ops, c); else { send(ops); if (fresh) c.say(t.mealSaved(name)); }
   }
   function remove() {
     const { by, ...r } = row, off = takeOff([{ t: "recipe", id: row.id }], c);
     send([...off.ops, { t: "recipe", id: row.id, gone: true }]); c.say(off.count ? t.mealGone(row.name, off.count) : t.removed(row.name), () => send([{ t: "recipe", ...r, gone: false }, ...off.undo]));
   }
-  const url = link(v.note), busy = how === "busy";
+  const url = link(v.note), busy = how === "busy", now = Math.round(+v.serves), other = was > 0 && now >= 1 && now <= 100 && now !== was && !!v.lines.trim();
+  const tall = (s: string) => Math.max(5, Math.min(60, s.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 34)), 1)));   // all of it in sight, so that only the window scrolls
   return (
     <Sheet submit={save} close={close}>{(shut) => <>
       {(fresh || !row.steps?.trim()) && <div className="find">
@@ -126,8 +128,9 @@ function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?
         <p role="status">{busy ? t.mealReading : how === "page" ? t.mealReadNo : how === "none" ? t.mealReadNone : how === "failed" ? t.mealReadFail : how === "steps" ? t.mealStepsOk : how === "nosteps" ? t.mealStepsNone : typeof how === "number" && !lacks ? t.mealReadOk(how) : lacks ? t.mealLacks(typeof how === "number" ? how : 0) : ""}</p>
         {lacks && !busy && v.name.trim() && <a className="link golink" href={`https://www.google.com/search?q=${encodeURIComponent(`${v.name.trim()} ${t.mealSearch}`)}`} target="_blank" rel="noreferrer noopener">{t.mealLook}</a>}</div>}
       <div className="two wide"><label>{t.mealWhat}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={120} required /></label><label>{t.mealServes}<input value={v.serves} onChange={(e) => setV({ ...v, serves: e.target.value.replace(/\D/g, "").slice(0, 3) })} inputMode="numeric" /></label></div>
-      <label>{t.mealLines}<textarea value={v.lines} onChange={(e) => setV({ ...v, lines: e.target.value })} rows={7} maxLength={4000} placeholder={t.mealHint} /></label>
-      <label>{t.mealSteps}<textarea value={v.steps} onChange={(e) => setV({ ...v, steps: e.target.value })} rows={7} maxLength={8000} placeholder={t.mealStepsHint} /></label>
+      {other && <button type="button" className="link again" onClick={() => { setV({ ...v, lines: portions(v.lines, now / was) }); setWas(now); }}>{t.mealScale(was, now)}</button>}
+      <label>{t.mealLines}<textarea value={v.lines} onChange={(e) => setV({ ...v, lines: e.target.value })} rows={tall(v.lines)} maxLength={4000} placeholder={t.mealHint} /></label>
+      <label>{t.mealSteps}<textarea value={v.steps} onChange={(e) => setV({ ...v, steps: e.target.value })} rows={tall(v.steps)} maxLength={8000} placeholder={t.mealStepsHint} /></label>
       <label>{t.mealNote}<input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} maxLength={2000} inputMode="url" autoComplete="off" /></label>
       <button className="main" disabled={busy}>{t.save}</button>
       {v.lines.trim() && fresh && <button className="link" value="list" disabled={busy}>{t.mealOnList}</button>}
@@ -142,7 +145,7 @@ function View({ recipe: r, meal, c, close, plan, change }: { recipe: Recipe; mea
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
   const { t } = c, url = link(r.note), extra = r.note.replace(url ?? "", "").trim(), [people, setPeople] = useState(r.serves ?? 0), times = r.serves ? people / r.serves : 1, [done, setDone] = useState<Set<string>>(new Set());
-  const lines = r.lines.split("\n").filter((l) => l.trim()), steps = (r.steps ?? "").split("\n").filter((l) => l.trim()), head = (l: string) => /:$/.test(l.trim()), parts = lines.map((l) => (head(l) ? null : portion(l, times)));
+  const lines = r.lines.split("\n").filter((l) => l.trim()), steps = stepList(r.steps ?? ""), head = (l: string) => /:$/.test(l.trim()), parts = lines.map((l) => (head(l) ? null : portion(l, times)));
   const flip = (k: string) => setDone((s) => { const x = new Set(s); if (!x.delete(k)) x.add(k); return x; });
   const ahead = meal ? [meal] : c.meals.filter((m) => m.day >= c.today && !m.leftover && recipeOf(m, c.recipes)?.id === r.id).sort((a, b) => a.day.localeCompare(b.day));
   const rows: Row[] = [...ahead.map((m): Row => ({ t: "meal", id: m.id })), { t: "recipe", id: r.id }], next = ahead.find((m) => !m.shopped) ?? (meal && ahead[0]);   // a planned meal keeps its own ingredients, so that they are never added twice

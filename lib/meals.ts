@@ -69,6 +69,8 @@ export function portion(line: string, times = 1): { qty: string; rest: string } 
   const after = line.slice(m[0].length), unit = after.match(/^\s*(g|kg|ml|l|cm|mm|tsp|tbsp|cups?|koppies?|teel|eetl|oz|lbs?|t|tins?|blikkies?|cloves?|huisies?|slices?|snye?)\b\.?/i), one = (q: string) => (times === 1 ? q.trim() : neat(value(q) * times, unit?.[1] ?? ""));
   return { qty: one(m[1]) + (m[3] ? `–${one(m[3])}` : "") + (unit ? ` ${unit[0].trim()}` : ""), rest: after.slice(unit?.[0].length ?? 0).trim() };
 }
+/** A whole list of ingredients for more or fewer people. Names of parts stay as they are. */
+export const portions = (lines: string, times: number) => lines.split("\n").map((l) => { if (/:$/.test(l.trim())) return l; const p = portion(l, times); return `${p.qty} ${p.rest}`.trim(); }).join("\n");
 export const recipeOf = (m: Pick<Meal, "recipe" | "name">, recipes: Recipe[]) => recipes.find((r) => r.id === m.recipe) ?? recipes.find((r) => same(r.name, m.name));
 
 export function toBuy(meals: Meal[], recipes: Recipe[], items: Item[], often: { name: string; cat: string }[] = [], made: Set<string> = new Set()): Need[] {

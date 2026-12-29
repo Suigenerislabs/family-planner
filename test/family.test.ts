@@ -11,10 +11,10 @@ import { dueBetween, eventText, isFor, morningText, oneOf, stillDue, todoDue, we
 import { nextBuy, tidy } from "../lib/auto.ts";
 import { bits, kept, pastDays, streak, yearOf } from "../lib/habits.ts";
 import { guessKind, jarState } from "../lib/jars.ts";
-import { addUp, after, fill, handOver, ingredients, portion, putOn, slotOf, takeAway, takeOff, toBuy, again, eatenAgain } from "../lib/meals.ts";
+import { addUp, after, fill, handOver, ingredients, portion, putOn, slotOf, takeAway, takeOff, toBuy, again, eatenAgain, portions } from "../lib/meals.ts";
 import { fit } from "../lib/energy.ts";
 import { newsText, putBack, takeNews, watchFor } from "../lib/news.ts";
-import { fromPage, fromText, pageText } from "../lib/recipe.ts";
+import { fromPage, fromText, numbered, pageText, stepList } from "../lib/recipe.ts";
 import { readRecipe } from "../lib/read.ts";
 import { STARTERS } from "../lib/starters.ts";
 import { seen, toAdd, toChange } from "../lib/claude.ts";
@@ -283,6 +283,13 @@ test("a recipe can be read from a page or from copied text", async () => {
     answer = { name: "", serves: 0, ingredients: [], steps: [] }; assert.deepEqual(await readRecipe({ text: "hello" }, "t"), { name: "", lines: "", steps: "", serves: null, note: "" });
     answer = { nonsense: 1 }; await assert.rejects(readRecipe({ text: "x" }, "t")); status = 429; await assert.rejects(readRecipe({ text: "x" }, "t"), /429/);
   } finally { globalThis.fetch = real; }
+});
+test("a method is always shown in steps", () => {
+  const long = "Slice the chicken thighs into cubes and set aside. Air-fry at 180 °C for approx. 10 minutes, until cooked through. Then chop the mango, the cucumber and the red onion, and mix them with the lime juice.";
+  assert.equal(stepList(long).length, 3); assert.equal(stepList("Fry. Serve.").length, 1);
+  assert.equal(numbered("Fry.\nFor the top:\nBake 45 minutes."), "1. Fry.\n\nFor the top:\n\n2. Bake 45 minutes.");
+  assert.deepEqual(stepList(numbered("Fry.\n2 eggs go in.\nFor the top:\nBake.")), ["Fry.", "2 eggs go in.", "For the top:", "Bake."]);
+  assert.equal(portions("500 g chicken\nFor the salsa:\n0.5 red onion\n4 tsp honey\nSalt", 2), "1000 g chicken\nFor the salsa:\n1 red onion\n8 tsp honey\nSalt");
 });
 test("a recipe fits the number of people", () => {
   const p = (l: string, k: number) => { const x = portion(l, k); return `${x.qty}|${x.rest}`; };

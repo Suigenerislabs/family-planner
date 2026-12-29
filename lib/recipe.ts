@@ -24,7 +24,14 @@ const steps = (v: unknown, deep = 0): string[] => list(v).flatMap((s): string[] 
 export const servings = (v: unknown): number | null => { for (const x of list(v)) { const n = +(String(x).match(/\d+/)?.[0] ?? 0); if (n >= 1 && n <= 100) return n; } return null; };
 /** One step on each line, without the numbers: the app counts them. */
 const step = (l: string) => l.replace(/^\s*(?:(?:step|stap)\s*)?\d+\s*[.):]\s*/i, "").trim();
-export const wrap = (name: string, lines: string[], steps: string[], serves: number | null, note: string): Found => ({ name: name.slice(0, 120).trim(), lines: lines.map((l) => l.slice(0, 200)).slice(0, 80).join("\n").slice(0, 4000).trim(), steps: steps.map(step).filter(Boolean).join("\n").slice(0, 8000).trim(), serves, note: note.slice(0, 2000).trim() });
+/** A method as separate steps. One long paragraph is cut at its sentences. */
+export function stepList(text: string): string[] {
+  const all = text.split("\n").map(step).filter(Boolean);
+  return all.length > 2 ? all : all.flatMap((s) => (s.length > 160 ? s.split(/(?<=[^\s.]{2}[.!?])\s+(?=\p{Lu})/u) : [s]));
+}
+/** The method as it stands in the form: numbered, with space between. `stepList` reads it back. */
+export const numbered = (text: string) => { let n = 0; return stepList(text).map((s) => (/:$/.test(s) ? s : `${++n}. ${s}`)).join("\n\n"); };
+export const wrap = (name: string, lines: string[], steps: string[], serves: number | null, note: string): Found => ({ name: name.slice(0, 120).trim(), lines: lines.map((l) => l.slice(0, 200)).slice(0, 80).join("\n").slice(0, 4000).trim(), steps: stepList(steps.join("\n")).join("\n").slice(0, 8000).trim(), serves, note: note.slice(0, 2000).trim() });
 
 /** Nearly every recipe site describes its recipe in the page for search engines. */
 export function fromPage(html: string, url: string): Found {
