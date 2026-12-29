@@ -60,11 +60,17 @@ function MealSheet({ row, fresh, c, close, find }: { row: Meal; fresh?: boolean;
     </>}</Sheet>
   );
 }
-type Reading = "" | "busy" | "page" | "none" | "failed" | number;
+type Reading = "" | "busy" | "page" | "none" | "steps" | "nosteps" | "failed" | number;
 /** Adds or changes a recipe. A new one can fill itself in from photos, a link or copied text. */
 function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?: boolean; paste?: string; c: Ctx; close: () => void }) {
   const { t, send } = c, [v, setV] = useState({ name: row.name, lines: row.lines, steps: row.steps ?? "", serves: row.serves ? String(row.serves) : "", note: row.note }), [raw, setRaw] = useState(paste), [how, setHow] = useState<Reading>(""), once = useRef(false);
+  const lacks = !!v.lines.trim() && !v.steps.trim();   // then the next link, photo or text only adds the method
   const fillIn = (got: Found, url = "") => {
+    if (lacks) {
+      if (!got.steps) return setHow("nosteps");
+      setV((o) => ({ ...o, steps: got.steps, serves: o.serves || (got.serves ? String(got.serves) : ""), note: o.note || got.note || url }));
+      setRaw(""); return setHow("steps");
+    }
     setV((o) => ({ name: got.name || o.name, lines: got.lines || o.lines, steps: got.steps || o.steps, serves: got.serves ? String(got.serves) : o.serves, note: got.note || url || o.note }));
     if (got.lines || got.steps) { setRaw(""); setHow(ingredients(got.lines).length); } else setHow("none");
   };
@@ -75,13 +81,13 @@ function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?
       if (r.ok) return fillIn(await r.json(), url);
       if (r.status === 422) { setV((o) => ({ ...o, note: o.note || url })); setRaw(""); return setHow("page"); }
       throw new Error(String(r.status));
-    } catch { if (spare?.lines) fillIn(spare, url); else { if (url) setV((o) => ({ ...o, note: o.note || url })); setHow("failed"); } }
+    } catch { if (spare?.lines && !lacks) fillIn(spare, url); else { if (url) setV((o) => ({ ...o, note: o.note || url })); setHow("failed"); } }
   }
   function read(text: string) {
     const url = link(text) ?? "", rest = text.replace(url, "").trim();
     if (!text.trim() || how === "busy") return;
     const got = fromText(text);
-    if (got.lines && got.steps) return fillIn(got, url);
+    if (got.steps && (got.lines || lacks)) return fillIn(got, url);
     void ask(url && rest.length < 120 ? { url } : { text: rest.slice(0, 20_000) }, url, got);
   }
   /** Something pasted starts by itself. An iPhone hands over a link in a way that only shows as a jump in the text. */
@@ -104,11 +110,12 @@ function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?
   const url = link(v.note), busy = how === "busy";
   return (
     <Sheet submit={save} close={close}>{(shut) => <>
-      {fresh && <div className="find">
+      {(fresh || !row.steps?.trim()) && <div className="find">
         <label className="main pickpic" aria-busy={busy}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h4l1.500-3h5L16 8h4v11H4z" /><circle cx="12" cy="13" r="3.500" /></svg>{t.mealPhoto}<input type="file" accept="image/*" multiple disabled={busy} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void photos(f); }} /></label>
         <label>{t.mealFind}<textarea value={raw} onChange={(e) => typed(e.target.value)} disabled={busy} rows={2} maxLength={20000} placeholder={t.mealFindHint} /></label>
         {raw.trim() && !busy && <button type="button" className="link" onClick={() => read(raw)}>{t.mealRead}</button>}
-        <p role="status">{busy ? t.mealReading : how === "page" ? t.mealReadNo : how === "none" ? t.mealReadNone : how === "failed" ? t.mealReadFail : typeof how === "number" ? t.mealReadOk(how) : ""}</p></div>}
+        <p role="status">{busy ? t.mealReading : how === "page" ? t.mealReadNo : how === "none" ? t.mealReadNone : how === "failed" ? t.mealReadFail : how === "steps" ? t.mealStepsOk : how === "nosteps" ? t.mealStepsNone : typeof how === "number" && !lacks ? t.mealReadOk(how) : lacks ? t.mealLacks(typeof how === "number" ? how : 0) : ""}</p>
+        {lacks && !busy && v.name.trim() && <a className="link golink" href={`https://www.google.com/search?q=${encodeURIComponent(`${v.name.trim()} ${t.mealSearch}`)}`} target="_blank" rel="noreferrer noopener">{t.mealLook}</a>}</div>}
       <div className="two wide"><label>{t.mealWhat}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={120} required /></label><label>{t.mealServes}<input value={v.serves} onChange={(e) => setV({ ...v, serves: e.target.value.replace(/\D/g, "").slice(0, 3) })} inputMode="numeric" /></label></div>
       <label>{t.mealLines}<textarea value={v.lines} onChange={(e) => setV({ ...v, lines: e.target.value })} rows={7} maxLength={4000} placeholder={t.mealHint} /></label>
       <label>{t.mealSteps}<textarea value={v.steps} onChange={(e) => setV({ ...v, steps: e.target.value })} rows={7} maxLength={8000} placeholder={t.mealStepsHint} /></label>
@@ -123,6 +130,8 @@ function RecipeSheet({ row, fresh, paste = "", c, close }: { row: Recipe; fresh?
 }
 /** A recipe to cook from: for as many people as there are tonight, with ingredients and steps to tick off. */
 function View({ recipe: r, meal, c, close, plan, change }: { recipe: Recipe; meal?: Meal; c: Ctx; close: () => void; plan?: () => void; change?: () => void }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus({ preventScroll: true }), []);
   const { t } = c, url = link(r.note), extra = r.note.replace(url ?? "", "").trim(), [people, setPeople] = useState(r.serves ?? 0), times = r.serves ? people / r.serves : 1, [done, setDone] = useState<Set<string>>(new Set());
   const lines = r.lines.split("\n").filter((l) => l.trim()), steps = (r.steps ?? "").split("\n").filter((l) => l.trim()), head = (l: string) => /:$/.test(l.trim()), parts = lines.map((l) => (head(l) ? null : portion(l, times)));
   const flip = (k: string) => setDone((s) => { const x = new Set(s); if (!x.delete(k)) x.add(k); return x; });
@@ -132,7 +141,7 @@ function View({ recipe: r, meal, c, close, plan, change }: { recipe: Recipe; mea
   let nr = 0;
   return (
     <Sheet submit={put} close={close}>{(shut) => <>
-      <h2 className="shopfor">{r.name}</h2>
+      <h2 className="shopfor" ref={title} tabIndex={-1}>{r.name}</h2>
       {r.serves ? <div className="serves"><span>{t.mealFor(people)}</span><button type="button" aria-label={t.fewer} disabled={people <= 1} onClick={() => setPeople(people - 1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label={t.more} disabled={people >= 50} onClick={() => setPeople(people + 1)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button></div> : null}
       <div className="read"><h3>{t.mealIn}</h3>{lines.length > 0 ? <ul>{lines.map((l, i) => { const p = parts[i]; return p ? <li key={i}><button type="button" role="checkbox" aria-checked={done.has(`i${i}`)} onClick={() => flip(`i${i}`)}><b>{p.qty}</b><span>{p.rest}</span></button></li> : <li key={i} className="part">{l.trim().slice(0, -1)}</li>; })}</ul> : <p className="mute">{t.mealNo}</p>}</div>
       <div className="read"><h3>{t.mealHowTo}</h3>{steps.length > 0 ? <ol>{steps.map((l, i) => (head(l) ? <li key={i} className="part">{l.trim().slice(0, -1)}</li> : <li key={i}><button type="button" role="checkbox" aria-checked={done.has(`s${i}`)} onClick={() => flip(`s${i}`)}><b>{++nr}</b><span>{l}</span></button></li>))}</ol> : <p className="mute">{t.mealNoSteps}</p>}{extra && <p>{extra}</p>}</div>

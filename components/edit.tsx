@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { CATS } from "@/lib/groceries";
 import type { Kind } from "@/lib/plan";
 import { plus } from "@/lib/days";
 import type { Event, Habit, Item, Op, Rep, Session, Todo } from "@/lib/types";
 import { flip } from "./habits";
 import { say as word, type Ctx } from "./planner";
+import { useWindow } from "./sheet";
 
 export type Editing = { t: "item"; row: Item } | { t: "event"; row: Event; day: string; fresh?: boolean } | { t: "todo"; row: Todo } | { t: "session"; row: Session; fresh?: boolean } | { t: "habit"; row: Habit; fresh?: boolean };
 const REMIND = [null, 0, 10, 30, 60, 120, 1440];
@@ -15,7 +16,7 @@ export function Edit({ what, close, t, people, send, say, ...c }: Ctx & { what: 
   const own = what.t === "todo" || what.t === "habit" ? what.row : null, [mine, setMine] = useState(!!own?.mine), self = people.includes(c.me) ? c.me : "", [place, setPlace] = useState(what.t === "event" ? what.row.place ?? "" : ""), [prio, setPrio] = useState(what.t === "todo" ? what.row.prio ?? 0 : 0);
   /** iPhones make a chosen date hard to clear, so there is a button for it. */
   const noDate = (e: MouseEvent<HTMLButtonElement>) => { const f = e.currentTarget.form!; for (const k of ["day", "time", "rep"]) (f.elements.namedItem(k) as HTMLInputElement).value = ""; };
-  useEffect(() => { box.current?.showModal(); }, []);
+  useWindow(box);
   const shut = () => box.current?.close();
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
