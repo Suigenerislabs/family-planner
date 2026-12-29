@@ -32,14 +32,20 @@ export async function plan() {
 }
 /** Someone added something. The others hear once it has been quiet for a moment. */
 export const tell = (id: string, by: string) => later([{ kind: "news", id, by, day: today(), due: Date.now() + QUIET * 1000 }]);
-/** Starts the nightly job if it is not running, for instance on the first day. */
+const VERSION = process.env.VERCEL_DEPLOYMENT_ID ?? "local";
+/** The queue hands a message to the version that sent it. Once a newer version has planned everything itself, the old one keeps quiet. */
+async function live(): Promise<boolean> {
+  const v = (await q("select value from app_keys where name = 'live'")).rows[0]?.value;
+  return !v || v === VERSION;
+}
+/** Starts the nightly job if it is not running, for instance on the first day, and plans again after each new version. */
 let kicked = "";
 export async function wake() {
   const t = today();
   if (kicked === t) return;
   kicked = t;
-  const { rows } = await q("insert into sent (key) values ($1) on conflict do nothing returning key", [`live-${t}`]);
-  if (rows.length) try { await plan(); } catch (e) { kicked = ""; await q("delete from sent where key = $1", [`live-${t}`]); throw e; }
+  const { rows } = await q("insert into sent (key) values ($1) on conflict do nothing returning key", [`live-${t}-${VERSION}`]);
+  if (rows.length) try { await plan(); await q("insert into app_keys (name, value) values ('live', $1) on conflict (name) do update set value = excluded.value", [VERSION]); } catch (e) { kicked = ""; await q("delete from sent where key = $1", [`live-${t}-${VERSION}`]); throw e; }
 }
 
 async function night(): Promise<boolean> {
@@ -100,7 +106,8 @@ async function news(j: Job & { kind: "news" }) {
 }
 /** Called by the queue at the due time. The queue may call twice, so `sent` decides, one phone at a time. */
 export async function run(j: Job) {
-  if (j.kind === "news") return news(j);
+  if (j.kind === "news") return news(j);   // half a minute old at most, and only about shared things
+  if (!(await live())) return;
   if (j.kind === "tick") { await watches(true); if (await night()) await watches(true); await plan(); await q("delete from sent where at < now() - interval '14 days'"); await q("delete from news where at < now() - interval '14 days'"); return; }
   if (Date.now() - j.due > 2 * HOUR) return;
   const all = await readAll(q, "everyone"), phones = (await q("select endpoint, user_id, name, lang, keys from devices")).rows as Phone[], names = phones.map((p) => p.name);
